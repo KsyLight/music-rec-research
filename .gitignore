@@ -1,0 +1,17 @@
+# Raw downloads and temporary archives (keep data/processed/ in Git)
+data/raw/
+*.tar
+*.tar.zst
+*.zst
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example

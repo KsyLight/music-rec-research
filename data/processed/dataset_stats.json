@@ -1,0 +1,80 @@
+{
+  "window": {
+    "start": "2008-05-01 00:00:00",
+    "end": "2009-05-01 00:00:00"
+  },
+  "min_train_listeners": 5,
+  "raw_12m_deduped": {
+    "events": 5686348,
+    "users": 898,
+    "unique_tracks": 619742
+  },
+  "filtered_dataset": {
+    "events": 3220399,
+    "events_retained_pct": 56.63,
+    "users": 873,
+    "catalog_tracks": 60943,
+    "catalog_with_recording_mbid": 60943,
+    "catalog_with_recording_mbid_pct": 100.0,
+    "catalog_long_tail_le10_listeners": 39846
+  },
+  "splits": [
+    {
+      "split": "train",
+      "events": 2325255,
+      "users": 793,
+      "tracks": 60943,
+      "min_ts": "2008-05-01 00:00:02",
+      "max_ts": "2009-01-22 21:03:37"
+    },
+    {
+      "split": "val",
+      "events": 461851,
+      "users": 699,
+      "tracks": 54169,
+      "min_ts": "2009-01-22 21:03:48",
+      "max_ts": "2009-03-12 02:19:21"
+    },
+    {
+      "split": "test",
+      "events": 433293,
+      "users": 746,
+      "tracks": 53014,
+      "min_ts": "2009-03-12 02:20:02",
+      "max_ts": "2009-04-30 23:59:27"
+    }
+  ],
+  "metadata_coverage": [
+    {
+      "match_level": "artist_mbid",
+      "tracks": 16246,
+      "with_genres": 16246,
+      "with_tags": 16246
+    },
+    {
+      "match_level": "recording_mbid",
+      "tracks": 5966,
+      "with_genres": 5966,
+      "with_tags": 5966
+    },
+    {
+      "match_level": "none",
+      "tracks": 38731,
+      "with_genres": 0,
+      "with_tags": 0
+    }
+  ],
+  "test_discovery_eval": {
+    "eligible_users": 690,
+    "cold_start_le5_users": 3,
+    "history_p20_unique_tracks": 308,
+    "history_median_unique_tracks": 810,
+    "new_test_tracks_median": 73,
+    "total_new_test_pairs": 86870
+  },
+  "file_sizes_mb": {
+    "listens_parquet": 20.56,
+    "catalog_metadata_parquet": 3.78,
+    "total_mb": 24.34
+  }
+}
