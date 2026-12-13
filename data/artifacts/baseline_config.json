@@ -1,0 +1,12 @@
+{
+  "seed": 42,
+  "pool_size": 30,
+  "max_recent_tracks": 20,
+  "cold_start_k": 5,
+  "p20_history_threshold": 307,
+  "best_cf_model": "EASE (l2=200, binary)",
+  "best_cf_history_mode": "full",
+  "best_metadata_recency_decay": 0.05,
+  "n_test_users": 690,
+  "n_llm_subsample_users": 150
+}
