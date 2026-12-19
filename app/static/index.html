@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Music RecSys LLM Lab</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #2563eb;
+      --teal: #0d9488;
+      --amber: #d97706;
+      --coral: #e11d48;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container { max-width: 1120px; margin: 28px auto; padding: 0 20px; }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .subtitle { color: var(--muted); margin-bottom: 20px; font-size: 14px; }
+    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 6px; }
+    select, input, button {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    button.primary {
+      margin-top: 16px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.primary:hover { background: #1d4ed8; }
+    button.primary:disabled { opacity: 0.6; cursor: wait; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-right: 6px;
+    }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .badge-info { background: #dbeafe; color: #1e40af; }
+    .meta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; font-size: 13px; color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.03em; }
+    .tag {
+      display: inline-block;
+      background: #f1f5f9;
+      color: #334155;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      margin: 1px 3px 1px 0;
+    }
+    .trace-box {
+      margin-top: 16px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 13px;
+    }
+    .preview-box {
+      margin-top: 8px;
+      padding: 10px;
+      background: #f8fafc;
+      border-radius: 8px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .tabs { display: flex; gap: 8px; margin-bottom: 8px; }
+    .tab-btn {
+      flex: 1;
+      background: #f1f5f9;
+      color: var(--text);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      font-size: 13px;
+      padding: 7px;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .search-results { max-height: 140px; overflow-y: auto; margin-top: 6px; border: 1px solid var(--border); border-radius: 8px; }
+    .search-item { padding: 6px 9px; font-size: 12.5px; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+    .search-item:hover { background: #eff6ff; }
+    .chip { display: inline-flex; align-items: center; gap: 6px; background: #dbeafe; color: #1e3a8a; padding: 3px 8px; border-radius: 999px; font-size: 12px; margin: 3px 4px 0 0; }
+    .chip span { cursor: pointer; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Music RecSys LLM Lab</h1>
+    <div class="subtitle">
+      Сравнение классических методов, LLM-признаков, прямого переранжирования и агента поверх единого пула кандидатов |
+      <a href="/metrics" target="_blank">Prometheus /metrics</a>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div id="llm-status" style="margin-bottom: 10px;"></div>
+
+        <div class="tabs">
+          <button class="tab-btn active" id="tab-profile" onclick="setMode('profile')">Профиль из каталога</button>
+          <button class="tab-btn" id="tab-custom" onclick="setMode('custom')">Свой набор треков</button>
+        </div>
+
+        <div id="mode-profile">
+          <label for="profile-select">Пользователь (тестовая подвыборка)</label>
+          <select id="profile-select" onchange="renderProfilePreview()"></select>
+          <div class="preview-box" id="profile-preview"></div>
+        </div>
+
+        <div id="mode-custom" style="display:none;">
+          <label for="track-search">Поиск треков в каталоге</label>
+          <input id="track-search" type="text" placeholder="Например: Radiohead, Muse, Coldplay..." oninput="searchTracks()" />
+          <div class="search-results" id="search-results"></div>
+          <div id="selected-tracks" style="margin-top:8px;"></div>
+        </div>
+
+        <label for="method-select">Метод рекомендаций</label>
+        <select id="method-select">
+          <option value="popularity">Популярность (Popularity)</option>
+          <option value="cf_ease" selected>Коллаборативная фильтрация (EASE)</option>
+          <option value="metadata_tfidf">Ранжирование по метаданным (TF-IDF)</option>
+          <option value="metadata_llm_features">Метаданные + LLM-признаки</option>
+          <option value="llm_direct">Прямое переранжирование с LLM</option>
+          <option value="llm_agent">Агент с LLM (до 3 шагов)</option>
+        </select>
+
+        <label for="model-input">Модель LLM (опционально, по умолчанию из .env)</label>
+        <input id="model-input" type="text" placeholder="Оставьте пустым для модели из .env" />
+
+        <label for="topk-input">Число рекомендаций (top-K)</label>
+        <input id="topk-input" type="number" min="1" max="30" value="10" />
+
+        <button class="primary" id="run-btn" onclick="runRecommend()">Получить рекомендации</button>
+      </div>
+
+      <div class="card">
+        <div id="result-area">
+          <div style="color: var(--muted); font-size: 14px;">
+            Выберите профиль или задайте несколько треков слева и нажмите «Получить рекомендации».
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let mode = "profile";
+    let profiles = [];
+    let selectedTracks = [];
+
+    function setMode(m) {
+      mode = m;
+      document.getElementById("mode-profile").style.display = m === "profile" ? "block" : "none";
+      document.getElementById("mode-custom").style.display = m === "custom" ? "block" : "none";
+      document.getElementById("tab-profile").classList.toggle("active", m === "profile");
+      document.getElementById("tab-custom").classList.toggle("active", m === "custom");
+    }
+
+    async function init() {
+      const cfg = await (await fetch("/api/config")).json();
+      const statusEl = document.getElementById("llm-status");
+      if (cfg.llm_configured) {
+        statusEl.innerHTML = `<span class="badge badge-ok">LLM API подключен</span><span class="badge badge-info">${cfg.default_model}</span>`;
+      } else {
+        statusEl.innerHTML = `<span class="badge badge-warn">LLM API ключ не задан (будет fallback на CF)</span>`;
+      }
+
+      const pData = await (await fetch("/api/profiles?limit=40")).json();
+      profiles = pData.profiles;
+      const sel = document.getElementById("profile-select");
+      sel.innerHTML = profiles.map((p, idx) => {
+        const tag = p.is_short_history_p20 ? " [короткая история p20]" : "";
+        return `<option value="${idx}">${p.user_id} (${p.history_len_total} треков)${tag}</option>`;
+      }).join("");
+      renderProfilePreview();
+      searchTracks();
+    }
+
+    function renderProfilePreview() {
+      const idx = document.getElementById("profile-select").value;
+      const p = profiles[idx];
+      if (!p) return;
+      document.getElementById("profile-preview").innerHTML =
+        "<b>Последние треки профиля:</b><br>" + p.recent_preview.map(t => "- " + t).join("<br>");
+    }
+
+    async function searchTracks() {
+      const q = document.getElementById("track-search").value;
+      const data = await (await fetch("/api/tracks?q=" + encodeURIComponent(q) + "&limit=12")).json();
+      const box = document.getElementById("search-results");
+      box.innerHTML = data.tracks.map(t =>
+        `<div class="search-item" onclick='addTrack(${t.track_idx}, ${JSON.stringify(t.artist_name + " - " + t.track_name)})'>
+          <b>${t.artist_name}</b> - ${t.track_name} <span style="color:#64748b">(${t.train_listeners} сл.)</span>
+        </div>`
+      ).join("");
+    }
+
+    function addTrack(id, label) {
+      if (selectedTracks.some(t => t.id === id)) return;
+      selectedTracks.push({ id, label });
+      renderSelected();
+    }
+
+    function removeTrack(id) {
+      selectedTracks = selectedTracks.filter(t => t.id !== id);
+      renderSelected();
+    }
+
+    function renderSelected() {
+      document.getElementById("selected-tracks").innerHTML = selectedTracks.map(t =>
+        `<span class="chip">${t.label} <span onclick="removeTrack(${t.id})">&times;</span></span>`
+      ).join("");
+    }
+
+    async function runRecommend() {
+      const btn = document.getElementById("run-btn");
+      btn.disabled = true;
+      btn.textContent = "Выполняется запрос...";
+      try {
+        const payload = {
+          method: document.getElementById("method-select").value,
+          top_k: parseInt(document.getElementById("topk-input").value, 10) || 10,
+          model: document.getElementById("model-input").value.trim() || null,
+        };
+        if (mode === "profile") {
+          const idx = document.getElementById("profile-select").value;
+          payload.user_id = profiles[idx].user_id;
+        } else {
+          payload.custom_track_ids = selectedTracks.map(t => t.id);
+        }
+
+        const resp = await fetch("/api/recommend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          document.getElementById("result-area").innerHTML = `<div class="badge badge-warn">Ошибка: ${data.detail}</div>`;
+          return;
+        }
+
+        const fbBadge = data.used_fallback
+          ? `<span class="badge badge-warn">Fallback -> CF (${data.fallback_reason})</span>`
+          : `<span class="badge badge-ok">Успешно</span>`;
+
+        const stageStr = Object.entries(data.stage_latency_ms || {})
+          .map(([k, v]) => `${k}: ${v} мс`).join(" | ");
+
+        let html = `
+          <div style="margin-bottom:10px;">
+            ${fbBadge}
+            <span class="badge badge-info">Метод: ${data.actual_method}</span>
+            <span class="badge badge-info">Время: ${data.latency_ms} мс</span>
+          </div>
+          <div class="meta-row">
+            <div>Этапы: ${stageStr}</div>
+            <div>Вызовов LLM: <b>${data.llm_calls}</b></div>
+            <div>Токены (in/out): <b>${data.prompt_tokens} / ${data.completion_tokens}</b></div>
+            <div>Оценка стоимости: <b>$${data.cost_usd}</b></div>
+          </div>
+          <table>
+            <thead><tr><th>#</th><th>Исполнитель</th><th>Трек</th><th>Жанры / теги</th><th>Слушателей</th></tr></thead>
+            <tbody>
+              ${data.recommendations.map(r => `
+                <tr>
+                  <td><b>${r.rank}</b></td>
+                  <td>${r.artist_name}</td>
+                  <td>${r.track_name}</td>
+                  <td>${(r.genres || []).concat(r.tags || []).slice(0, 5).map(t => `<span class="tag">${t}</span>`).join("")}</td>
+                  <td>${r.train_listeners}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+
+        if (data.trace && data.trace.length > 0) {
+          html += `<div class="trace-box"><b>Трассировка шагов:</b><br>` +
+            data.trace.map(s => `Шаг ${s.step}: <b>${s.action}</b>${s.tool ? " (" + s.tool + ")" : ""} ${s.thought || s.reason || s.error || ""}`).join("<br>") +
+            `</div>`;
+        }
+        document.getElementById("result-area").innerHTML = html;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Получить рекомендации";
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

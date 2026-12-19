@@ -1,0 +1,123 @@
+{
+  "id": null,
+  "uid": "music-rec-llm-lab",
+  "title": "Music RecSys LLM Lab - Monitoring",
+  "tags": ["recsys", "llm", "fastapi"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "templating": {
+    "list": [
+      {
+        "name": "method",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(rec_requests_total, method)",
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      },
+      {
+        "name": "model",
+        "type": "query",
+        "datasource": "Prometheus",
+        "query": "label_values(rec_requests_total, model)",
+        "includeAll": true,
+        "multi": true,
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Нагрузка и стабильность (RPS по методам и статусам)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (method, status) (rate(rec_requests_total{method=~\"$method\", model=~\"$model\"}[1m]))",
+          "legendFormat": "{{method}} [{{status}}]"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Переходы к резервному алгоритму (Fallback -> CF)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (method, reason) (increase(rec_fallbacks_total{method=~\"$method\", model=~\"$model\"}[5m]))",
+          "legendFormat": "{{method}} ({{reason}})"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Задержка полного запроса (p50 и p95, сек)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (le, method) (rate(rec_request_duration_seconds_bucket{method=~\"$method\", model=~\"$model\"}[5m])))",
+          "legendFormat": "p50 {{method}}"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, method) (rate(rec_request_duration_seconds_bucket{method=~\"$method\", model=~\"$model\"}[5m])))",
+          "legendFormat": "p95 {{method}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Задержка по этапам обработки (p95, сек)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, method, stage) (rate(rec_stage_duration_seconds_bucket{method=~\"$method\", model=~\"$model\"}[5m])))",
+          "legendFormat": "{{method}} / {{stage}}"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Использование LLM: токены (input / output)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (method, direction) (increase(rec_llm_tokens_total{method=~\"$method\", model=~\"$model\"}[5m]))",
+          "legendFormat": "{{method}} ({{direction}})"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Работа агента: вызовы инструментов и исчерпание бюджета",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": "Prometheus",
+      "targets": [
+        {
+          "expr": "sum by (tool) (increase(rec_agent_tool_calls_total{model=~\"$model\"}[5m]))",
+          "legendFormat": "tool: {{tool}}"
+        },
+        {
+          "expr": "sum(increase(rec_agent_budget_exhausted_total{model=~\"$model\"}[5m]))",
+          "legendFormat": "budget_exhausted"
+        }
+      ]
+    }
+  ]
+}
