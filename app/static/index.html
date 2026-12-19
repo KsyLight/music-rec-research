@@ -1,321 +1,580 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Music RecSys LLM Lab</title>
-  <style>
-    :root {
-      --bg: #f8fafc;
-      --card: #ffffff;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #475569;
-      --primary: #2563eb;
-      --teal: #0d9488;
-      --amber: #d97706;
-      --coral: #e11d48;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-    }
-    .container { max-width: 1120px; margin: 28px auto; padding: 0 20px; }
-    h1 { margin: 0 0 6px; font-size: 24px; }
-    .subtitle { color: var(--muted); margin-bottom: 20px; font-size: 14px; }
-    .grid { display: grid; grid-template-columns: 360px 1fr; gap: 20px; align-items: start; }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-    label { display: block; font-weight: 600; font-size: 13px; margin: 12px 0 6px; }
-    select, input, button {
-      width: 100%;
-      padding: 9px 11px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      font-size: 14px;
-    }
-    button.primary {
-      margin-top: 16px;
-      background: var(--primary);
-      color: #fff;
-      border: none;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button.primary:hover { background: #1d4ed8; }
-    button.primary:disabled { opacity: 0.6; cursor: wait; }
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 600;
-      margin-right: 6px;
-    }
-    .badge-ok { background: #dcfce7; color: #166534; }
-    .badge-warn { background: #fef3c7; color: #92400e; }
-    .badge-info { background: #dbeafe; color: #1e40af; }
-    .meta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; font-size: 13px; color: var(--muted); }
-    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
-    th { font-size: 12px; text-transform: uppercase; color: var(--muted); letter-spacing: 0.03em; }
-    .tag {
-      display: inline-block;
-      background: #f1f5f9;
-      color: #334155;
-      padding: 2px 6px;
-      border-radius: 5px;
-      font-size: 11.5px;
-      margin: 1px 3px 1px 0;
-    }
-    .trace-box {
-      margin-top: 16px;
-      background: #f8fafc;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px;
-      font-size: 13px;
-    }
-    .preview-box {
-      margin-top: 8px;
-      padding: 10px;
-      background: #f8fafc;
-      border-radius: 8px;
-      font-size: 12.5px;
-      color: var(--muted);
-    }
-    .tabs { display: flex; gap: 8px; margin-bottom: 8px; }
-    .tab-btn {
-      flex: 1;
-      background: #f1f5f9;
-      color: var(--text);
-      border: 1px solid var(--border);
-      cursor: pointer;
-      font-size: 13px;
-      padding: 7px;
-    }
-    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-    .search-results { max-height: 140px; overflow-y: auto; margin-top: 6px; border: 1px solid var(--border); border-radius: 8px; }
-    .search-item { padding: 6px 9px; font-size: 12.5px; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
-    .search-item:hover { background: #eff6ff; }
-    .chip { display: inline-flex; align-items: center; gap: 6px; background: #dbeafe; color: #1e3a8a; padding: 3px 8px; border-radius: 999px; font-size: 12px; margin: 3px 4px 0 0; }
-    .chip span { cursor: pointer; font-weight: 700; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RecLab — Музыкальные рекомендации</title>
+<style>
+  :root { --ink:#242421; --muted:#696965; --line:#e6e5df; --paper:#f6f5f0; --accent:#ff7546; --rust:#ad3813 }
+  * { box-sizing:border-box }
+  [hidden], :empty.search-list { display:none !important }
+  body { margin:0; background:var(--paper); color:var(--ink); font:14px/1.45 "Segoe UI",Arial,sans-serif }
+  h1,h2,h3,p { margin:0 }
+  button,input,select { color:inherit; font:inherit; min-width:0 }
+  button,select,summary { cursor:pointer }
+  button { border:0; background:none; padding:0; font-weight:600 }
+  button:disabled { cursor:wait; opacity:.65 }
+  a { text-decoration:none; color:inherit }
+  :focus-visible { outline:3px solid #aa421e; outline-offset:3px }
+  svg { flex:none; vertical-align:middle }
+  .icon { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.75; stroke-linecap:round; stroke-linejoin:round }
+  .row,nav,nav button,.brand,.links,a,h2,.primary,.history li,.search-list button,.stepper,.status,summary {
+    display:flex; align-items:center; gap:9px
+  }
+  .row { justify-content:space-between }
+  .wrap { width:min(1220px,93%); margin:auto }
+  header { background:white; border-bottom:1px solid var(--line) }
+  header .wrap { min-height:76px; display:flex; align-items:center; gap:6% }
+  .brand { font-size:26px; letter-spacing:-1.3px; font-weight:750 }
+  nav { gap:28px; align-self:stretch }
+  nav button { position:relative; color:var(--muted); font-size:15px }
+  nav button[aria-pressed=true] { color:var(--ink) }
+  nav button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 0 -1px; height:3px; background:var(--accent) }
+  nav { align-items:stretch }
+  .links { margin-left:auto; color:var(--muted); font-size:13px; gap:22px }
+  a:hover, nav button:hover, summary:hover { color:var(--rust) }
+  .status:before { content:""; width:7px; height:7px; border-radius:50%; background:#aaa }
+  .ok:before { background:#40936c }
+  main.wrap { display:grid; grid-template-columns:326px minmax(0,1fr); align-items:start; gap:26px; padding:32px 0 64px }
+  aside,article,.message { background:white; border:1px solid var(--line); border-radius:18px; min-width:0 }
+  aside,.message { padding:24px }
+  h2 { font-size:20px; letter-spacing:-.6px; line-height:1.25 }
+  h2 .icon { width:21px; height:21px }
+  .switch { display:flex; padding:4px; background:#f1f0eb; border-radius:11px; margin:22px 0 18px }
+  .switch button { flex:1; border-radius:8px; height:35px; color:var(--muted); font-size:13px }
+  .switch button[aria-pressed=true] { background:white; box-shadow:0 1px 4px #18181520; color:var(--ink) }
+  .switch button:hover { color:var(--rust) }
+  label { display:block; font-size:13px; font-weight:600; margin:16px 0 7px }
+  input,select,.stepper { border-radius:10px; height:43px; width:100%; padding:0 12px; border:1px solid #dcdcd5; background:white }
+  select { appearance:none; padding-right:32px; text-overflow:ellipsis; background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M3 6l5 5 5-5' fill='none' stroke='%23242421' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 12px center }
+  select:hover,input:hover,.stepper:hover { border-color:#98968e }
+  .muted,small,summary { color:var(--muted); font-size:13px }
+  .history { margin-top:17px }
+  summary { list-style:none; font-weight:500; min-height:28px }
+  summary::-webkit-details-marker { display:none }
+  summary:after { content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); margin:-3px 4px 0 auto }
+  details[open] summary:after { transform:rotate(225deg); margin-top:4px }
+  ul { list-style:none; padding:0; margin:0 }
+  .history li { margin-top:12px; font-size:13px; line-height:1.3; gap:11px }
+  .history small { font-size:12px }
+  .cover { border-radius:6px; width:42px; height:42px }
+  .history .cover { width:34px; height:34px }
+  .song { min-width:0; display:grid; gap:2px }
+  .song b,.song small { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+  b { font-weight:600 }
+  hr { border:0; border-top:1px solid var(--line); margin:21px 0 18px }
+  .quantity { margin:20px 0 }
+  .quantity label { margin:0 }
+  .stepper { width:117px; height:37px; padding:0; gap:0 }
+  .stepper input { appearance:textfield; border:0; padding:0; height:30px; text-align:center; font-weight:600 }
+  input::-webkit-inner-spin-button { appearance:none }
+  .stepper button { font:20px Arial; flex:0 0 36px; height:100% }
+  .stepper button:hover { background:var(--paper); border-radius:9px }
+  .primary { width:100%; background:var(--ink); color:white; border-radius:11px; height:48px; justify-content:center; gap:14px }
+  .primary:hover { background:#41413b }
+  .primary .icon { color:var(--accent); width:21px; height:21px }
+  .search-list { max-height:218px; overflow:auto; margin:10px 0 }
+  .search-list button,#chosen button { padding:8px; font-size:13px; text-align:left; width:100%; justify-content:space-between; overflow-wrap:anywhere; border-radius:7px }
+  .search-list button:hover,#chosen button { background:#fff1e9 }
+  #chosen button { margin-top:4px; color:var(--rust) }
+  #results { min-width:0; scroll-margin-top:16px }
+  .hero { position:relative; isolation:isolate; overflow:hidden; background:#ff8657; border-radius:18px; padding:30px 34px; color:#211e19 }
+  .art { position:absolute; right:0; top:50%; transform:translateY(-50%); height:auto; width:54%; overflow:visible; z-index:-1 }
+  .hero:after { content:""; position:absolute; inset:0; pointer-events:none; opacity:.22; mix-blend-mode:multiply;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='155' height='155'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.74' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' opacity='.95' d='M0 0h155v155H0z'/%3E%3C/svg%3E") }
+  .eyebrow { font-size:12px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase }
+  h1 { font-size:clamp(34px,3.8vw,52px); font-weight:700; line-height:1.12; letter-spacing:-.05em; margin:10px 0 16px }
+  .caption { font-size:14px; font-weight:500; max-width:55% }
+  article { margin-top:18px; overflow:hidden; overflow-wrap:anywhere }
+  .head { padding:21px 25px 16px; flex-wrap:wrap }
+  #notice:not(:empty) { margin-top:10px }
+  @media(max-width:370px) { .eyebrow { letter-spacing:.6px } .hero h1 { font-size:25px } }
+  .track { display:grid; grid-template-columns:24px minmax(0,1.35fr) minmax(0,1fr) 108px; align-items:center; gap:12px; margin:0 25px; padding:11px 0; border-top:1px solid #eeede9 }
+  .track.labels { color:var(--muted); font-size:12px; border:0; padding:4px 0 10px }
+  .track .row { justify-content:flex-start; min-width:0; gap:13px }
+  .genres { font-size:13px; color:var(--muted) }
+  .listeners { text-align:right; font-variant-numeric:tabular-nums }
+  .bar { width:58px; height:5px; border-radius:5px; display:inline-block; background:#efeee8; overflow:hidden; margin:0 10px 3px 0 }
+  .bar i { display:block; background:var(--accent); height:100%; border-radius:5px }
+  .stats { border-top:1px solid var(--line); padding:12px 25px; line-height:1.8; color:var(--muted); font-size:13px }
+  .stats p,.stats li { margin:8px 0 }
+  .warning { color:#943710; padding:10px 16px; background:#fff0df }
+  .compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+  .compare .track { grid-template-columns:18px minmax(0,1fr) auto; margin:0; padding:10px 15px; gap:8px }
+  .compare .head { padding:18px 15px }
+  .compare .genres,.compare .bar { display:none }
+  .compare h2 { font-size:17px }
+  .match { background:#ffefe4 }
+  @media(max-width:1100px) {
+    main.wrap { grid-template-columns:293px minmax(0,1fr); gap:18px }
+    aside { padding:19px }
+    .compare { grid-template-columns:1fr }
+    .track { grid-template-columns:19px minmax(0,1fr) minmax(0,.65fr) 78px; margin:0 17px }
+    .bar { display:none }
+    .hero { padding:26px 23px }
+    header .wrap { gap:4% }
+    .links { gap:14px }
+    #catalog { display:none }
+  }
+  @media(max-width:900px) {
+    .track { grid-template-columns:18px minmax(0,1fr) auto; gap:7px }
+    .genres { display:none }
+    .links a { display:none }
+    .art { right:-6%; width:62% }
+    .head { padding:18px 16px }
+  }
+  @media(max-width:760px) {
+    header .wrap { flex-wrap:wrap; padding-top:12px; row-gap:6px }
+    nav { order:3; width:100%; height:48px; justify-content:space-around; gap:8px }
+    nav button { font-size:14px }
+    .links a { display:flex }
+    .links a svg { display:none }
+    main.wrap { grid-template-columns:minmax(0,1fr); padding:16px 0 36px }
+    aside { padding:16px }
+    .switch,.history,.quantity,hr { margin:12px 0 }
+    .hero { padding:22px 18px }
+    h1 { font-size:30px }
+    .caption { font-size:13px }
+    .art { right:-4%; width:59% }
+    .track .row { gap:8px }
+    .track,.compare .track { margin:0; padding:10px 13px }
+    .track.labels { padding:0 13px 10px }
+    .head h2 { font-size:17px }
+    .cover { width:36px; height:36px }
+    input,select { font-size:16px }
+  }
+  @media(max-width:480px) { .status { display:none } .art { right:-14%; width:67% } }
+  #metrics-open { font-weight:400 }
+  #metrics-open:hover, #refresh:hover { color:var(--rust) }
+  dialog { width:min(580px,94%); padding:22px; background:white; color:inherit; border:0; border-radius:18px }
+  dialog::backdrop { background:#24242166 }
+  dialog h2 { font-size:22px }
+  dialog .close { font-size:24px; width:36px; border-radius:50%; background:var(--paper) }
+  dialog table { width:100%; border-collapse:collapse; margin:16px 0 }
+  dialog th,dialog td { padding:12px 4px; text-align:right; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums }
+  dialog th { font-size:12px; color:var(--muted) }
+  dialog :is(th,td):first-child { text-align:left }
+  dialog footer { margin-top:20px; flex-wrap:wrap }
+  #refresh { color:var(--rust) }
+  #metrics-body { overflow:auto; margin:18px 0 }
+  @media(max-width:480px) { dialog { padding:14px; font-size:13px } dialog th { font-size:11px } }
+</style>
 </head>
 <body>
-  <div class="container">
-    <h1>Music RecSys LLM Lab</h1>
-    <div class="subtitle">
-      Сравнение классических методов, LLM-признаков, прямого переранжирования и агента поверх единого пула кандидатов |
-      <a href="/metrics" target="_blank">Prometheus /metrics</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="M3 5h12M3 11h8M3 17h5M16 17V6l5-1v4l-5 1"/><ellipse cx="13" cy="18" rx="3" ry="2.5"/></symbol>
+  <symbol id="compare" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7"/></symbol>
+  <symbol id="external" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+</svg>
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <circle cx="18" cy="18" r="18" fill="#ff7141"/>
+        <path d="M8 16v4m5-9v14m5-18v22m5-16v10m5-8v6" stroke="#23211e" stroke-width="3" stroke-linecap="round"/>
+      </svg>RecLab
     </div>
-
-    <div class="grid">
-      <div class="card">
-        <div id="llm-status" style="margin-bottom: 10px;"></div>
-
-        <div class="tabs">
-          <button class="tab-btn active" id="tab-profile" onclick="setMode('profile')">Профиль из каталога</button>
-          <button class="tab-btn" id="tab-custom" onclick="setMode('custom')">Свой набор треков</button>
-        </div>
-
-        <div id="mode-profile">
-          <label for="profile-select">Пользователь (тестовая подвыборка)</label>
-          <select id="profile-select" onchange="renderProfilePreview()"></select>
-          <div class="preview-box" id="profile-preview"></div>
-        </div>
-
-        <div id="mode-custom" style="display:none;">
-          <label for="track-search">Поиск треков в каталоге</label>
-          <input id="track-search" type="text" placeholder="Например: Radiohead, Muse, Coldplay..." oninput="searchTracks()" />
-          <div class="search-results" id="search-results"></div>
-          <div id="selected-tracks" style="margin-top:8px;"></div>
-        </div>
-
-        <label for="method-select">Метод рекомендаций</label>
-        <select id="method-select">
-          <option value="popularity">Популярность (Popularity)</option>
-          <option value="cf_ease" selected>Коллаборативная фильтрация (EASE)</option>
-          <option value="metadata_tfidf">Ранжирование по метаданным (TF-IDF)</option>
-          <option value="metadata_llm_features">Метаданные + LLM-признаки</option>
-          <option value="llm_direct">Прямое переранжирование с LLM</option>
-          <option value="llm_agent">Агент с LLM (до 3 шагов)</option>
-        </select>
-
-        <label for="model-input">Модель LLM (опционально, по умолчанию из .env)</label>
-        <input id="model-input" type="text" placeholder="Оставьте пустым для модели из .env" />
-
-        <label for="topk-input">Число рекомендаций (top-K)</label>
-        <input id="topk-input" type="number" min="1" max="30" value="10" />
-
-        <button class="primary" id="run-btn" onclick="runRecommend()">Получить рекомендации</button>
-      </div>
-
-      <div class="card">
-        <div id="result-area">
-          <div style="color: var(--muted); font-size: 14px;">
-            Выберите профиль или задайте несколько треков слева и нажмите «Получить рекомендации».
-          </div>
-        </div>
-      </div>
+    <nav aria-label="Режим">
+      <button id="single" aria-pressed="true"><svg class="icon"><use href="#list"/></svg>Рекомендации</button>
+      <button id="pair" aria-pressed="false"><svg class="icon"><use href="#compare"/></svg>Сравнение</button>
+    </nav>
+    <div class="links">
+      <span id="catalog"></span><span class="status" id="status">Проверка LLM</span>
+      <button id="metrics-open" aria-haspopup="dialog">Метрики</button>
+      <a href="/docs" target="_blank" rel="noopener">API<svg class="icon"><use href="#external"/></svg></a>
     </div>
   </div>
+</header>
+<dialog id="metrics" aria-labelledby="metrics-title">
+  <div class="row">
+    <h2 id="metrics-title">Метрики сервиса</h2>
+    <form method="dialog"><button class="close" aria-label="Закрыть">×</button></form>
+  </div>
+  <p class="muted">С момента запуска сервера, включая автоматические подборки</p>
+  <div id="metrics-body" aria-live="polite"></div>
+  <footer class="row">
+    <span class="muted" id="updated"></span>
+    <button id="refresh">Обновить</button>
+  </footer>
+</dialog>
+<main class="wrap">
+  <aside>
+    <h2><svg class="icon"><use href="#sliders"/></svg>Настройки</h2>
+    <form id="settings">
+      <div class="switch" role="group" aria-label="Источник рекомендаций">
+        <button type="button" id="profile" aria-pressed="true">Из профиля</button>
+        <button type="button" id="custom" aria-pressed="false">Свои треки</button>
+      </div>
+      <div id="profiles">
+        <label for="user">Профиль слушателя</label>
+        <select id="user"><option value="">Загрузка…</option></select>
+        <details class="history" id="history" open>
+          <summary><svg class="icon"><use href="#clock"/></svg>Недавние прослушивания</summary>
+          <ul id="preview"></ul>
+        </details>
+      </div>
+      <div id="tracks" hidden>
+        <label for="search">Поиск в каталоге</label>
+        <input type="search" id="search" placeholder="Трек или исполнитель" autocomplete="off">
+        <div id="chosen"></div>
+        <div class="search-list" id="matches"></div>
+      </div>
+      <hr>
+      <label id="methodLabel" for="methodA">Метод рекомендаций</label>
+      <select id="methodA"></select>
+      <div id="second" hidden>
+        <label for="methodB">Метод B</label>
+        <select id="methodB"></select>
+      </div>
+      <div id="modelField" hidden>
+        <label for="model">Модель LLM</label>
+        <input id="model" placeholder="По умолчанию">
+        <small id="fallback" hidden>LLM не настроена. Будет использован EASE.</small>
+      </div>
+      <div class="row quantity">
+        <label for="count">Количество треков</label>
+        <div class="stepper">
+          <button type="button" id="minus" aria-label="Уменьшить">−</button>
+          <input type="number" id="count" min="1" max="30" value="10" required>
+          <button type="button" id="plus" aria-label="Увеличить">+</button>
+        </div>
+      </div>
+      <button class="primary" id="run"><span id="action">Собрать подборку</span><svg class="icon"><use href="#arrow"/></svg></button>
+      <p class="muted" role="status" id="notice"></p>
+    </form>
+  </aside>
+  <section id="results" aria-label="Результаты" aria-live="polite">
+    <div class="message">Загружаем каталог…</div>
+  </section>
+</main>
+<template id="sleeve">
+  <svg class="art" viewBox="0 0 430 185" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="shine" x2=".28" y2="1">
+        <stop stop-color="#111"/><stop offset=".32" stop-color="#363533"/>
+        <stop offset=".49" stop-color="#151514"/><stop offset=".82" stop-color="#272726"/><stop offset="1" stop-color="#101010"/>
+      </linearGradient>
+      <pattern id="stripes" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+        <path d="M0 0v12" stroke="#ffe2b7" stroke-width="7"/>
+      </pattern>
+    </defs>
+    <circle cx="235" cy="137" r="165" fill="url(#stripes)"/>
+    <g transform="translate(282 110) rotate(-32)">
+      <circle r="154" fill="url(#shine)"/>
+      <g class="grooves" stroke="#fff9e8" fill="none" stroke-width=".65" opacity=".32"></g>
+      <path d="M0 0L-146 -45A153 153 0 0 1 -118 -97ZM0 0L146 45A153 153 0 0 1 118 97Z" fill="#fff" opacity=".07"/>
+      <circle r="54" fill="#ffdd9e"/>
+      <path d="M-54 0a54 54 0 0 1 108 0Z" fill="#ff693d"/>
+      <circle r="14" fill="none" stroke="#222" stroke-width=".7"/>
+      <circle r="6" fill="#222"/>
+      <path d="M-19 27h38m-32 4h26m-21 4H8" stroke="#222" stroke-width="1.5"/>
+      <text y="-25" text-anchor="middle" font-weight="800" font-size="13">RecLab</text>
+    </g>
+  </svg>
+</template>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+  const number = n => Number(n).toLocaleString("ru-RU");
+  const tracks = n => `${number(n)} ${n % 100 >= 11 && n % 100 <= 14 ? "треков" : n % 10 === 1 ? "трек" : [2,3,4].includes(n % 10) ? "трека" : "треков"}`;
+  const methods = {
+    cf_ease:"По вкусам слушателей (EASE)",
+    popularity:"По популярности",
+    metadata_tfidf:"По метаданным (TF-IDF)",
+    metadata_llm_features:"Метаданные и признаки LLM",
+    llm_direct:"Ранжирование с LLM",
+    llm_agent:"LLM-агент (до 3 шагов)"
+  };
+  const selected = new Map();
+  let profiles = [], comparing = false, custom = false, busy = false;
+  let searchTimer, searchId = 0, revision = 0;
 
-  <script>
-    let mode = "profile";
-    let profiles = [];
-    let selectedTracks = [];
-
-    function setMode(m) {
-      mode = m;
-      document.getElementById("mode-profile").style.display = m === "profile" ? "block" : "none";
-      document.getElementById("mode-custom").style.display = m === "custom" ? "block" : "none";
-      document.getElementById("tab-profile").classList.toggle("active", m === "profile");
-      document.getElementById("tab-custom").classList.toggle("active", m === "custom");
+  async function request(url, options) {
+    const response = await fetch(url, options);
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.detail === "string" ? error.detail : `Ошибка сервера (${response.status})`);
     }
+    return response.json();
+  }
 
-    async function init() {
-      const cfg = await (await fetch("/api/config")).json();
-      const statusEl = document.getElementById("llm-status");
-      if (cfg.llm_configured) {
-        statusEl.innerHTML = `<span class="badge badge-ok">LLM API подключен</span><span class="badge badge-info">${cfg.default_model}</span>`;
-      } else {
-        statusEl.innerHTML = `<span class="badge badge-warn">LLM API ключ не задан (будет fallback на CF)</span>`;
-      }
+  // The catalog has no cover art. Use a stable print for each artist and title.
+  function song(artist, title) {
+    const key = artist + " - " + title;
+    let seed = 0;
+    for (const char of key) seed = (Math.imul(seed,31) + char.charCodeAt(0)) >>> 0;
+    const [bg,ink,sun] = [
+      ["#a6c4d2","#293842","#f7dfb0"], ["#f3bf52","#a52e16","#fff0bb"],
+      ["#272523","#f37955","#fddba5"], ["#869c75","#1e3d39","#f9d175"],
+      ["#dfabb1","#532d44","#ffe6ad"], ["#484273","#a9b3ec","#ffd4ac"],
+      ["#ecd9c0","#4f564a","#dd602c"], ["#30716d","#142e35","#ffad73"]
+    ][seed % 8];
+    const shape = [
+      `<circle cx="27" cy="12" r="8" fill="${sun}"/><path d="M0 29L15 10l9 15 7-5 9 10v10H0Z"/>`,
+      `<circle cx="11" cy="21" r="19"/><circle cx="21" cy="21" r="11" fill="${sun}"/>`,
+      `<path d="M0 26L40 4v14L0 40Z"/><circle cx="14" cy="14" r="9" fill="${sun}"/>`,
+      `<circle cx="20" cy="19" r="15" fill="${sun}"/><path d="M0 20q10-8 20 0t20 0v20H0Z"/>`
+    ][(seed >> 5) & 3];
+    return `<svg class="cover" aria-hidden="true" viewBox="0 0 40 40" fill="${ink}">
+      <rect width="40" height="40" fill="${bg}"/>${shape}
+      <path d="M0 29h40M0 32h40M0 35h40" stroke="${bg}" opacity=".6"/></svg>
+      <span class="song" title="${esc(key)}"><b>${esc(title)}</b><small>${esc(artist)}</small></span>`;
+  }
 
-      const pData = await (await fetch("/api/profiles?limit=40")).json();
-      profiles = pData.profiles;
-      const sel = document.getElementById("profile-select");
-      sel.innerHTML = profiles.map((p, idx) => {
-        const tag = p.is_short_history_p20 ? " [короткая история p20]" : "";
-        return `<option value="${idx}">${p.user_id} (${p.history_len_total} треков)${tag}</option>`;
-      }).join("");
-      renderProfilePreview();
-      searchTracks();
-    }
+  function preview() {
+    const profile = profiles[$("user").value];
+    $("preview").innerHTML = (profile?.recent_preview || []).slice().reverse().map(label => {
+      const [artist,...title] = label.split(" - ");
+      return `<li>${song(artist,title.join(" - "))}</li>`;
+    }).join("");
+  }
 
-    function renderProfilePreview() {
-      const idx = document.getElementById("profile-select").value;
-      const p = profiles[idx];
-      if (!p) return;
-      document.getElementById("profile-preview").innerHTML =
-        "<b>Последние треки профиля:</b><br>" + p.recent_preview.map(t => "- " + t).join("<br>");
-    }
-
-    async function searchTracks() {
-      const q = document.getElementById("track-search").value;
-      const data = await (await fetch("/api/tracks?q=" + encodeURIComponent(q) + "&limit=12")).json();
-      const box = document.getElementById("search-results");
-      box.innerHTML = data.tracks.map(t =>
-        `<div class="search-item" onclick='addTrack(${t.track_idx}, ${JSON.stringify(t.artist_name + " - " + t.track_name)})'>
-          <b>${t.artist_name}</b> - ${t.track_name} <span style="color:#64748b">(${t.train_listeners} сл.)</span>
-        </div>`
-      ).join("");
-    }
-
-    function addTrack(id, label) {
-      if (selectedTracks.some(t => t.id === id)) return;
-      selectedTracks.push({ id, label });
-      renderSelected();
-    }
-
-    function removeTrack(id) {
-      selectedTracks = selectedTracks.filter(t => t.id !== id);
-      renderSelected();
-    }
-
-    function renderSelected() {
-      document.getElementById("selected-tracks").innerHTML = selectedTracks.map(t =>
-        `<span class="chip">${t.label} <span onclick="removeTrack(${t.id})">&times;</span></span>`
-      ).join("");
-    }
-
-    async function runRecommend() {
-      const btn = document.getElementById("run-btn");
-      btn.disabled = true;
-      btn.textContent = "Выполняется запрос...";
-      try {
-        const payload = {
-          method: document.getElementById("method-select").value,
-          top_k: parseInt(document.getElementById("topk-input").value, 10) || 10,
-          model: document.getElementById("model-input").value.trim() || null,
+  async function search() {
+    const id = ++searchId;
+    $("matches").textContent = "Ищем…";
+    try {
+      const data = await request("/api/tracks?limit=15&q=" + encodeURIComponent($("search").value));
+      if (id !== searchId) return;
+      $("matches").replaceChildren();
+      for (const track of data.tracks) {
+        const button = document.createElement("button");
+        button.type = "button";
+        const label = track.artist_name + " — " + track.track_name;
+        button.innerHTML = `<span>${esc(label)}</span><small title="Слушатели">${number(track.train_listeners)}</small>`;
+        button.onclick = () => {
+          if (selected.has(track.track_idx)) return;
+          selected.set(track.track_idx,label);
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.textContent = label + " ×";
+          chip.setAttribute("aria-label","Убрать " + label);
+          chip.onclick = () => { selected.delete(track.track_idx); chip.remove(); changed(); };
+          $("chosen").append(chip);
+          changed();
         };
-        if (mode === "profile") {
-          const idx = document.getElementById("profile-select").value;
-          payload.user_id = profiles[idx].user_id;
-        } else {
-          payload.custom_track_ids = selectedTracks.map(t => t.id);
-        }
-
-        const resp = await fetch("/api/recommend", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await resp.json();
-        if (!resp.ok) {
-          document.getElementById("result-area").innerHTML = `<div class="badge badge-warn">Ошибка: ${data.detail}</div>`;
-          return;
-        }
-
-        const fbBadge = data.used_fallback
-          ? `<span class="badge badge-warn">Fallback -> CF (${data.fallback_reason})</span>`
-          : `<span class="badge badge-ok">Успешно</span>`;
-
-        const stageStr = Object.entries(data.stage_latency_ms || {})
-          .map(([k, v]) => `${k}: ${v} мс`).join(" | ");
-
-        let html = `
-          <div style="margin-bottom:10px;">
-            ${fbBadge}
-            <span class="badge badge-info">Метод: ${data.actual_method}</span>
-            <span class="badge badge-info">Время: ${data.latency_ms} мс</span>
-          </div>
-          <div class="meta-row">
-            <div>Этапы: ${stageStr}</div>
-            <div>Вызовов LLM: <b>${data.llm_calls}</b></div>
-            <div>Токены (in/out): <b>${data.prompt_tokens} / ${data.completion_tokens}</b></div>
-            <div>Оценка стоимости: <b>$${data.cost_usd}</b></div>
-          </div>
-          <table>
-            <thead><tr><th>#</th><th>Исполнитель</th><th>Трек</th><th>Жанры / теги</th><th>Слушателей</th></tr></thead>
-            <tbody>
-              ${data.recommendations.map(r => `
-                <tr>
-                  <td><b>${r.rank}</b></td>
-                  <td>${r.artist_name}</td>
-                  <td>${r.track_name}</td>
-                  <td>${(r.genres || []).concat(r.tags || []).slice(0, 5).map(t => `<span class="tag">${t}</span>`).join("")}</td>
-                  <td>${r.train_listeners}</td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        `;
-
-        if (data.trace && data.trace.length > 0) {
-          html += `<div class="trace-box"><b>Трассировка шагов:</b><br>` +
-            data.trace.map(s => `Шаг ${s.step}: <b>${s.action}</b>${s.tool ? " (" + s.tool + ")" : ""} ${s.thought || s.reason || s.error || ""}`).join("<br>") +
-            `</div>`;
-        }
-        document.getElementById("result-area").innerHTML = html;
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Получить рекомендации";
+        $("matches").append(button);
       }
+      if (!data.tracks.length) $("matches").textContent = "Совпадений нет. Попробуйте другое название.";
+    } catch {
+      if (id === searchId) $("matches").textContent = "Не удалось загрузить треки. Повторите поиск.";
     }
+  }
 
-    init();
-  </script>
+  function changed() {
+    revision++;
+    $("notice").textContent = "Новые настройки применятся при следующем запуске.";
+    $("modelField").hidden = !activeMethods().some(method => method.startsWith("llm_"));
+    $("action").textContent = busy ? "Подбираем…" : comparing ? "Сравнить методы" : "Собрать подборку";
+  }
+  function activeMethods() {
+    return comparing ? [$("methodA").value, $("methodB").value] : [$("methodA").value];
+  }
+  function switchMode(pair) {
+    if (comparing === pair) return;
+    comparing = pair;
+    $("single").ariaPressed = String(!pair);
+    $("pair").ariaPressed = String(pair);
+    $("second").hidden = !pair;
+    $("methodLabel").textContent = pair ? "Метод A" : "Метод рекомендаций";
+    changed();
+    $("results").innerHTML = `<div class="message">${pair ? "Выберите два метода для сравнения на одной истории." : "Выберите метод и соберите подборку."}</div>`;
+    $("notice").textContent = "";
+  }
+  function switchSource(own) {
+    if (own === custom) return;
+    custom = own;
+    $("profile").ariaPressed = String(!own);
+    $("custom").ariaPressed = String(own);
+    $("profiles").hidden = own;
+    $("tracks").hidden = !own;
+    if (own) { $("search").focus(); search(); }
+    changed();
+  }
+
+  function diagnostics(data) {
+    const stages = Object.entries(data.stage_latency_ms || {}).map(([name,time]) => `${esc(name)} — ${number(time)} мс`);
+    const trace = (data.trace || []).map(s => `<li><b>${esc(s.action)} ${esc(s.tool || "")}</b>
+      ${s.tool_latency_ms ? number(s.tool_latency_ms) + " мс" : ""} ${esc(s.thought || s.reason || s.error || "")}</li>`);
+    return `<details class="stats"><summary>Подробности расчёта</summary>
+      <p>${stages.join(" · ")}</p>
+      <p>Вызовы LLM — ${number(data.llm_calls)} · Токены на входе / выходе — ${number(data.prompt_tokens)} / ${number(data.completion_tokens)}
+      · Стоимость — $${Number(data.cost_usd).toFixed(5)}</p>
+      ${trace.length ? `<ol>${trace.join("")}</ol>` : ""}</details>`;
+  }
+
+  function list(data, overlap, prefix) {
+    const rows = data.recommendations;
+    const max = Math.max(1,...rows.map(t => t.train_listeners));
+    const diversity = Math.round(new Set(rows.map(t => t.artist_name)).size / Math.max(1,rows.length) * 100);
+    return `<article>
+      <div class="row head">
+        <h2>${prefix}${esc(methods[data.requested_method])}</h2>
+        <span class="muted" title="Время ответа и отношение числа исполнителей к числу треков">${number(data.latency_ms)} мс · Уникальных исполнителей ${diversity}%</span>
+      </div>
+      ${data.used_fallback ? `<p class="warning">Замена метода на ${esc(methods[data.actual_method] || data.actual_method)}. ${esc(data.fallback_reason || "")}</p>` : ""}
+      <div class="track labels"><span>№</span><span>Трек</span><span class="genres">Теги</span><span class="listeners">Слушатели</span></div>
+      ${rows.map(t => {
+        const tags = t.tags.length ? t.tags : t.genres;
+        const match = overlap.has(t.track_idx);
+        return `<div class="track ${match ? "match" : ""}">
+          <span class="muted" ${match ? 'title="Есть в обеих подборках"' : ""}>${t.rank}</span>
+          <div class="row">${song(t.artist_name,t.track_name)}</div>
+          <span class="genres" title="${esc(tags.join(", "))}">${esc(tags.slice(0,2).join(" · ") || "—")}</span>
+          <span class="listeners"><span class="bar"><i style="width:${100*t.train_listeners/max}%"></i></span>${number(t.train_listeners)}</span>
+        </div>`;
+      }).join("") || '<p class="stats">Для этой истории треков не нашлось.</p>'}
+      ${diagnostics(data)}
+    </article>`;
+  }
+
+  function render([a,b], source) {
+    const ids = new Set(a.recommendations.map(t => t.track_idx));
+    const overlap = new Set((b?.recommendations || []).map(t => t.track_idx).filter(id => ids.has(id)));
+    const caption = b ? `Совпадений — ${overlap.size} из ${ids.size} (${Math.round(100*overlap.size/Math.max(ids.size,1))}%)` : tracks(ids.size);
+    $("results").innerHTML = `<div class="hero">
+      <p class="eyebrow">${esc(source)}</p>
+      <h1>${b ? "Сравнение" : "Подборка"}</h1>
+      <p class="caption">${caption}${overlap.size ? " · выделены цветом" : ""}</p>
+    </div>
+    ${b ? `<div class="compare">${list(a,overlap,"A · ")}${list(b,overlap,"B · ")}</div>` : list(a,overlap,"")}`;
+    const sleeve = $("sleeve").content.cloneNode(true);
+    sleeve.querySelector(".grooves").innerHTML = Array.from({length:46},(_,i) => `<circle r="${60+2*i}" opacity="${i%8 ? .42 : 1}"/>`).join("");
+    $("results").firstElementChild.append(sleeve);
+  }
+
+  async function run(initial = false) {
+    if (busy) return;
+    const profile = profiles[$("user").value];
+    if (custom ? !selected.size : !profile) {
+      $("notice").textContent = custom ? "Добавьте хотя бы один трек из поиска." : "Выберите профиль.";
+      return;
+    }
+    if (new Set(activeMethods()).size !== activeMethods().length) {
+      $("notice").textContent = "Для сравнения выберите разные методы.";
+      return;
+    }
+    const source = custom ? "Свои треки" : "Профиль " + profile.user_id.replace(/^user_/,"");
+    const history = custom ? {custom_track_ids:[...selected.keys()]} : {user_id:profile.user_id};
+    const current = revision;
+    busy = $("run").disabled = true;
+    $("notice").textContent = "";
+    $("action").textContent = "Подбираем…";
+    $("results").innerHTML = '<div class="message">Подбираем треки…</div>';
+    try {
+      const data = await Promise.all(activeMethods().map(method => request("/api/recommend",{
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({...history,method,top_k:$("count").valueAsNumber,
+          model:method.startsWith("llm_") ? $("model").value.trim() || null : null})
+      })));
+      if (revision === current) render(data,source);
+    } catch (error) {
+      if (revision === current) $("results").innerHTML = `<p class="message">Не удалось собрать подборку. ${esc(error.message)}</p>`;
+    } finally {
+      busy = $("run").disabled = false;
+      $("action").textContent = comparing ? "Сравнить методы" : "Собрать подборку";
+      if (revision !== current) $("results").innerHTML = '<p class="message">Настройки изменились. Запустите расчёт ещё раз.</p>';
+      else if (!initial && matchMedia("(max-width:760px)").matches) $("results").scrollIntoView();
+    }
+  }
+
+  async function loadMetrics() {
+    if ($("refresh").disabled) return;
+    $("refresh").disabled = true;
+    $("updated").textContent = "Загрузка…";
+    try {
+      const response = await fetch("/metrics", {cache:"no-store"});
+      if (!response.ok) throw new Error();
+      const rows = new Map();
+      let total = 0, calls = 0, cost = 0;
+      for (const line of (await response.text()).split("\n")) {
+        const sample = line.match(/^(rec_requests_total|rec_request_duration_seconds_count|rec_request_duration_seconds_sum|rec_llm_calls_total|rec_llm_cost_usd_total)\{(.+)\}\s+(\S+)/);
+        if (!sample) continue;
+        const [,name,labels,raw] = sample;
+        const method = labels.match(/(?:^|,)method="([^"]+)"/)?.[1];
+        const value = Number(raw);
+        if (!method || !Number.isFinite(value)) continue;
+        if (!rows.has(method)) rows.set(method,{requests:0,fallback:0,time:0,count:0});
+        const row = rows.get(method);
+        if (name === "rec_requests_total") {
+          total += value;
+          row.requests += value;
+          if (labels.includes('status="fallback"')) row.fallback += value;
+        }
+        if (name === "rec_request_duration_seconds_sum") row.time += value;
+        if (name === "rec_request_duration_seconds_count") row.count += value;
+        if (name === "rec_llm_calls_total") calls += value;
+        if (name === "rec_llm_cost_usd_total") cost += value;
+      }
+      $("metrics-body").innerHTML = total ? `
+        <b>Всего запросов — ${number(total)}</b>
+        <table>
+          <thead><tr><th>Метод</th><th>Запросы</th><th>Среднее время</th><th>Замены на EASE</th></tr></thead>
+          <tbody>${Array.from(rows, ([method,row]) => `<tr>
+            <td>${esc(methods[method] || method)}</td><td>${number(row.requests)}</td>
+            <td>${row.count ? number(Math.round(row.time * 10000 / row.count) / 10) + " мс" : "—"}</td>
+            <td>${number(row.fallback)}</td>
+          </tr>`).join("")}</tbody>
+        </table>
+        <p>Вызовы LLM — ${number(calls)} · Оценка стоимости — $${cost.toFixed(5)}</p>`
+        : "Пока нет запросов. Соберите первую подборку.";
+      $("updated").textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
+    } catch {
+      $("updated").textContent = "Не удалось получить метрики. Попробуйте ещё раз.";
+    } finally {
+      $("refresh").disabled = false;
+    }
+  }
+  $("metrics-open").onclick = () => {
+    $("metrics").showModal();
+    loadMetrics();
+  };
+  $("refresh").onclick = loadMetrics;
+
+  async function init() {
+    $("history").open = !matchMedia("(max-width:760px)").matches;
+    for (const [id,label] of Object.entries(methods)) {
+      $("methodA").add(new Option(label,id));
+      $("methodB").add(new Option(label,id));
+    }
+    $("methodB").value = "metadata_tfidf";
+    $("single").onclick = () => switchMode(false);
+    $("pair").onclick = () => switchMode(true);
+    $("profile").onclick = () => switchSource(false);
+    $("custom").onclick = () => switchSource(true);
+    $("user").onchange = preview;
+    $("settings").oninput = event => { if (event.target !== $("search")) changed(); };
+    $("settings").onsubmit = event => { event.preventDefault(); run(); };
+    $("plus").onclick = () => { $("count").stepUp(); changed(); };
+    $("minus").onclick = () => { $("count").stepDown(); changed(); };
+    $("search").oninput = () => {
+      ++searchId;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(search,200);
+    };
+    try {
+      // The service loads its models lazily. Finish health before requesting profiles.
+      const health = await request("/health");
+      $("catalog").textContent = tracks(health.catalog_tracks);
+      $("status").textContent = health.llm_configured ? "LLM настроена" : "Без LLM";
+      $("status").classList.toggle("ok",health.llm_configured);
+      $("fallback").hidden = health.llm_configured;
+      $("model").placeholder = health.llm_model?.split("/").slice(-2).join("/") || "По умолчанию";
+      profiles = (await request("/api/profiles?limit=50")).profiles;
+      $("user").replaceChildren(...profiles.map((p,i) => new Option(
+        p.user_id + " · " + tracks(p.history_len_total) + (p.is_short_history_p20 ? " · короткая история" : ""),i)));
+      preview();
+      if (!revision && profiles.length) run(true);
+      else if (!busy && $("results").textContent.includes("Загружаем каталог")) $("results").textContent = "Выберите настройки для запуска.";
+    } catch {
+      $("user").replaceChildren(new Option("Нет профилей",""));
+      $("status").textContent = "Нет данных";
+      $("results").innerHTML = '<div class="message">Не удалось загрузить каталог. <button onclick="location.reload()">Повторить</button></div>';
+    }
+  }
+  init();
+</script>
 </body>
 </html>
