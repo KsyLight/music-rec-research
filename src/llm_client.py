@@ -1,0 +1,211 @@
+import json
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+import httpx
+from dotenv import load_dotenv
+
+
+load_dotenv()
+
+
+@dataclass
+class LLMConfig:
+    base_url: str = field(default_factory=lambda: os.getenv("LLM_BASE_URL", "https://foundation-models.api.cloud.ru/v1").rstrip("/"))
+    api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
+    model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "Qwen/Qwen2.5-72B-Instruct"))
+    temperature: float = field(default_factory=lambda: float(os.getenv("LLM_TEMPERATURE", "0.0")))
+    timeout_sec: float = field(default_factory=lambda: float(os.getenv("LLM_TIMEOUT_SEC", "30.0")))
+    max_retries: int = field(default_factory=lambda: int(os.getenv("LLM_MAX_RETRIES", "1")))
+    max_rpm: int = field(default_factory=lambda: int(os.getenv("LLM_MAX_RPM", "60")))
+    max_budget_usd: float = field(default_factory=lambda: float(os.getenv("LLM_MAX_BUDGET_USD", "5.0")))
+    price_in_per_1m: float = field(default_factory=lambda: float(os.getenv("LLM_PRICE_IN_PER_1M", "0.15")))
+    price_out_per_1m: float = field(default_factory=lambda: float(os.getenv("LLM_PRICE_OUT_PER_1M", "0.60")))
+    extra_folder_id: str = field(default_factory=lambda: os.getenv("LLM_EXTRA_FOLDER_ID", ""))
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.base_url and self.api_key and self.model)
+
+
+@dataclass
+class LLMCallResult:
+    content: str
+    prompt_tokens: int
+    completion_tokens: int
+    latency_ms: float
+    cost_usd: float
+    model: str
+    error: Optional[str] = None
+    status: str = "ok"  # ok | timeout | rate_limit | budget_exceeded | http_error | unconfigured
+
+
+def extract_json_object(text: str) -> Optional[Dict[str, Any]]:
+    """Robustly extract a JSON object from LLM response text (handles markdown code fences)."""
+    if not text:
+        return None
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    try:
+        obj = json.loads(cleaned)
+        if isinstance(obj, dict):
+            return obj
+    except json.JSONDecodeError:
+        pass
+
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        try:
+            obj = json.loads(cleaned[start : end + 1])
+            if isinstance(obj, dict):
+                return obj
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+class OpenAICompatibleClient:
+    """Lightweight OpenAI-compatible Chat Completions client (Yandex AI Studio, Cloud.ru, OpenAI, Ollama)."""
+
+    def __init__(self, config: Optional[LLMConfig] = None) -> None:
+        self.config = config or LLMConfig()
+        self._lock = threading.Lock()
+        self._call_timestamps: List[float] = []
+        self.spent_usd: float = 0.0
+
+    def _estimate_cost(self, prompt_tokens: int, completion_tokens: int) -> float:
+        return (
+            prompt_tokens * self.config.price_in_per_1m
+            + completion_tokens * self.config.price_out_per_1m
+        ) / 1_000_000.0
+
+    def _check_limits(self) -> Optional[str]:
+        if not self.config.is_configured:
+            return "unconfigured"
+        with self._lock:
+            if self.config.max_budget_usd > 0 and self.spent_usd >= self.config.max_budget_usd:
+                return "budget_exceeded"
+            now = time.monotonic()
+            self._call_timestamps = [t for t in self._call_timestamps if now - t < 60.0]
+            if self.config.max_rpm > 0 and len(self._call_timestamps) >= self.config.max_rpm:
+                return "rate_limit"
+            self._call_timestamps.append(now)
+        return None
+
+    def chat(
+        self,
+        messages: List[Dict[str, str]],
+        model: Optional[str] = None,
+        temperature: Optional[float] = None,
+        max_tokens: int = 1024,
+        json_mode: bool = True,
+    ) -> LLMCallResult:
+        used_model = model or self.config.model
+        used_temp = self.config.temperature if temperature is None else temperature
+
+        limit_err = self._check_limits()
+        if limit_err is not None:
+            return LLMCallResult(
+                content="",
+                prompt_tokens=0,
+                completion_tokens=0,
+                latency_ms=0.0,
+                cost_usd=0.0,
+                model=used_model,
+                error=f"LLM blocked: {limit_err}",
+                status=limit_err,
+            )
+
+        url = f"{self.config.base_url}/chat/completions"
+        headers = {
+            "Authorization": f"Bearer {self.config.api_key}",
+            "Content-Type": "application/json",
+        }
+        if self.config.extra_folder_id:
+            headers["x-folder-id"] = self.config.extra_folder_id
+            headers["OpenAI-Project"] = self.config.extra_folder_id
+
+        payload: Dict[str, Any] = {
+            "model": used_model,
+            "messages": messages,
+            "temperature": used_temp,
+            "max_tokens": max_tokens,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+
+        last_error = None
+        last_status = "http_error"
+        t0 = time.perf_counter()
+
+        for attempt in range(self.config.max_retries + 1):
+            try:
+                with httpx.Client(timeout=self.config.timeout_sec) as client:
+                    resp = client.post(url, headers=headers, json=payload)
+
+                # Some OpenAI-compatible providers reject response_format=json_object: retry once without it
+                if resp.status_code == 400 and json_mode and "response_format" in payload:
+                    payload.pop("response_format", None)
+                    continue
+
+                if resp.status_code == 429:
+                    last_status = "rate_limit"
+                    last_error = f"HTTP 429: {resp.text[:200]}"
+                    if attempt < self.config.max_retries:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    break
+
+                resp.raise_for_status()
+                data = resp.json()
+                latency_ms = (time.perf_counter() - t0) * 1000.0
+
+                choices = data.get("choices") or []
+                content = ""
+                if choices:
+                    content = (choices[0].get("message") or {}).get("content") or ""
+
+                usage = data.get("usage") or {}
+                prompt_tokens = int(usage.get("prompt_tokens") or 0)
+                completion_tokens = int(usage.get("completion_tokens") or 0)
+                cost = self._estimate_cost(prompt_tokens, completion_tokens)
+                with self._lock:
+                    self.spent_usd += cost
+
+                return LLMCallResult(
+                    content=content,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    latency_ms=latency_ms,
+                    cost_usd=cost,
+                    model=used_model,
+                    error=None,
+                    status="ok",
+                )
+            except httpx.TimeoutException as exc:
+                last_status = "timeout"
+                last_error = f"Timeout: {exc}"
+            except Exception as exc:
+                last_status = "http_error"
+                last_error = str(exc)[:300]
+                if attempt < self.config.max_retries:
+                    time.sleep(0.5 * (attempt + 1))
+
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        return LLMCallResult(
+            content="",
+            prompt_tokens=0,
+            completion_tokens=0,
+            latency_ms=latency_ms,
+            cost_usd=0.0,
+            model=used_model,
+            error=last_error,
+            status=last_status,
+        )
