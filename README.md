@@ -188,11 +188,12 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 Открыть в браузере: `http://127.0.0.1:8000` (API Docs: `/docs`, Prometheus: `/metrics`).
 
-### 4. Полный стек в Docker (API + Prometheus + Grafana)
+### 4. Полный стек в Docker (API + MLflow + Prometheus + Grafana)
 ```bash
 docker compose up -d --build
 ```
 * Сервис FastAPI: `http://localhost:8000`
+* MLflow Tracing UI: `http://localhost:5000`
 * Prometheus: `http://localhost:9090`
 * Grafana: `http://localhost:3000` (логин/пароль: `admin` / `admin`)
 

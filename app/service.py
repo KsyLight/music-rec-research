@@ -27,6 +27,7 @@ from src.baselines import (
     build_user_histories,
 )
 from src.llm_client import LLMConfig, OpenAICompatibleClient
+from src.langgraph_agent import LangGraphCriticAgent
 from src.llm_pipeline import (
     AgentLLMReranker,
     CatalogIndex,
@@ -47,6 +48,7 @@ class RecommendationService:
         "metadata_llm_features",
         "llm_direct",
         "llm_agent",
+        "llm_agent_critic",
     ]
 
     def __init__(self) -> None:
@@ -86,6 +88,7 @@ class RecommendationService:
         self.llm_client = OpenAICompatibleClient(self.llm_config)
         self.llm_direct = DirectLLMReranker(self.catalog_index, self.llm_client)
         self.llm_agent = AgentLLMReranker(self.catalog_index, self.llm_client, max_steps=3)
+        self.llm_agent_critic = LangGraphCriticAgent(self.catalog_index, self.llm_client)
 
         # Load sample profiles from frozen test_pools.parquet
         self.test_pools_df = pd.read_parquet(self.artifacts_dir / "test_pools.parquet")
@@ -160,7 +163,7 @@ class RecommendationService:
             raise ValueError(f"Unknown method: {method}")
 
         t_start = time.perf_counter()
-        model_label = (model or self.llm_config.model) if method in ("llm_direct", "llm_agent") else "none"
+        model_label = (model or self.llm_config.model) if method.startswith("llm_") else "none"
 
         # Resolve user history
         if user_id:
@@ -275,14 +278,18 @@ class RecommendationService:
             req_client = OpenAICompatibleClient(req_cfg)
             direct_runner = DirectLLMReranker(self.catalog_index, req_client)
             agent_runner = AgentLLMReranker(self.catalog_index, req_client, max_steps=3)
+            critic_runner = LangGraphCriticAgent(self.catalog_index, req_client)
         else:
             direct_runner = self.llm_direct
             agent_runner = self.llm_agent
+            critic_runner = self.llm_agent_critic
 
         if method == "llm_direct":
             res = direct_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
-        else:
+        elif method == "llm_agent":
             res = agent_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+        else:
+            res = critic_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
 
         model_label = res.model
         total_sec = time.perf_counter() - t_start
@@ -301,10 +308,10 @@ class RecommendationService:
         if res.cost_usd > 0:
             REC_LLM_COST_USD_TOTAL.labels(method=method, model=model_label).inc(res.cost_usd)
 
-        if method == "llm_agent":
+        if method in ("llm_agent", "llm_agent_critic"):
             REC_AGENT_STEPS.labels(model=model_label).observe(res.llm_calls)
             for step_info in res.trace:
-                if step_info.get("action") == "tool":
+                if step_info.get("tool"):
                     REC_AGENT_TOOL_CALLS_TOTAL.labels(
                         model=model_label,
                         tool=sanitize_tool(str(step_info.get("tool", "unknown"))),

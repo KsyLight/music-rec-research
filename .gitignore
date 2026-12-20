@@ -17,3 +17,8 @@ venv/
 .env
 .env.*
 !.env.example
+
+# MLflow local tracking
+mlruns/
+mlartifacts/
+mlflow.db

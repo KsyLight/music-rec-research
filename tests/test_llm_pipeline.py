@@ -1,6 +1,7 @@
 import json
 import pandas as pd
 
+from src.langgraph_agent import LangGraphCriticAgent
 from src.llm_client import LLMCallResult, LLMConfig, extract_json_object
 from src.llm_pipeline import AgentLLMReranker, CatalogIndex, DirectLLMReranker
 
@@ -70,3 +71,19 @@ def test_agent_reranker_tool_calls():
     assert not res.used_fallback
     assert res.llm_calls == 3
     assert [s.get("tool") for s in res.trace if s["action"] == "tool"] == ["get_profile_stats", "check_artist_diversity"]
+
+
+def test_langgraph_critic_agent_with_refine():
+    cidx = _mini_catalog()
+    pool = [2, 3, 4, 5, 6]
+    client = _StubClient([
+        json.dumps({"profile_summary": "Likes alternative rock and trip-hop."}),
+        json.dumps({"ranked_track_ids": [2, 3, 4, 5, 6], "reason": "initial draft"}),
+        json.dumps({"approved": False, "feedback": "Move trip-hop tracks higher."}),
+        json.dumps({"ranked_track_ids": [3, 4, 6, 2, 5], "reason": "refined order"}),
+    ])
+    res = LangGraphCriticAgent(cidx, client, min_diversity_ratio=0.7).rerank([1], pool, fallback_order=pool, top_k=5)
+    assert not res.used_fallback
+    assert res.llm_calls == 4
+    assert res.ranked_tracks == [3, 4, 6, 2, 5]
+    assert [s["action"] for s in res.trace] == ["profile_analyst", "draft_ranker", "critic_verifier", "refine"]

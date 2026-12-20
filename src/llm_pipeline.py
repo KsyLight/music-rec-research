@@ -9,6 +9,7 @@ import pandas as pd
 
 from src.baselines import MetadataReranker
 from src.llm_client import OpenAICompatibleClient, extract_json_object
+from src.mlflow_tracking import mlflow_span
 
 
 @dataclass
@@ -279,15 +280,23 @@ class DirectLLMReranker:
             + f"\n\nReturn JSON with top {top_k} track_idx values in ranked_track_ids."
         )
 
-        res = self.client.chat(
-            messages=[
-                {"role": "system", "content": self.SYSTEM_PROMPT},
-                {"role": "user", "content": user_prompt},
-            ],
-            model=model,
-            max_tokens=3000,
-            json_mode=True,
-        )
+        with mlflow_span(
+            "direct_llm_rerank",
+            span_type="LLM",
+            inputs={"n_recent": len(recent_tracks), "pool_size": len(candidate_pool), "top_k": top_k},
+            attributes={"model": model or self.client.config.model},
+        ) as span:
+            res = self.client.chat(
+                messages=[
+                    {"role": "system", "content": self.SYSTEM_PROMPT},
+                    {"role": "user", "content": user_prompt},
+                ],
+                model=model,
+                max_tokens=3000,
+                json_mode=True,
+            )
+            if span is not None:
+                span.set_outputs({"status": res.status, "prompt_tokens": res.prompt_tokens, "completion_tokens": res.completion_tokens})
 
         total_ms = (time.perf_counter() - t0) * 1000.0
         if res.status != "ok":
