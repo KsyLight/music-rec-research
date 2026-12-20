@@ -267,21 +267,21 @@ def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict
     # 1. Polza AI (DeepSeek)
     _register(
         pid="polza_deepseek",
-        label="Polza AI (DeepSeek v4.1-flash)",
+        label="Polza AI",
         base_url=os.getenv("POLZA_BASE_URL", "https://polza.ai/api/v1"),
         api_key=os.getenv("POLZA_API_KEY", ""),
         model=os.getenv("POLZA_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
     )
 
-    # 2. Corporate MWS Code (Qwen)
+    # 2. Corporate MWS Code (DeepSeek v4.1-flash)
     mws_source = os.getenv("MWSCODE_SOURCE", "").strip()
     mws_headers = {"X-Source": mws_source} if mws_source else {}
     _register(
         pid="mwscode_corp",
-        label="MWS Code (корпоративный Qwen)",
+        label="MWS Code (корпоративный)",
         base_url=os.getenv("MWSCODE_BASE_URL", ""),
         api_key=os.getenv("MWSCODE_DEFAULT_TOKEN", ""),
-        model=os.getenv("MWSCODE_DEFAULT_MODEL", "qwen3.8"),
+        model=os.getenv("MWSCODE_DEFAULT_MODEL", "deepseek-v4.1-flash"),
         extra_headers=mws_headers,
         tls_verify=os.getenv("MWSCODE_TLS_VERIFY", "false").lower() != "false",
     )
@@ -289,7 +289,7 @@ def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict
     # 3. Yandex Cloud AI Studio
     _register(
         pid="yandex_deepseek",
-        label="Yandex Cloud AI Studio (DeepSeek)",
+        label="Yandex Cloud AI Studio",
         base_url=os.getenv("YANDEX_BASE_URL", "https://ai.api.cloud.yandex.net/v1"),
         api_key=os.getenv("YANDEX_API_KEY", ""),
         model=os.getenv("YANDEX_MODEL", ""),

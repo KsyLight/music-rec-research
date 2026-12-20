@@ -174,6 +174,15 @@
   .trace-list { margin:10px 0 0; padding-left:18px }
   .trace-list li { margin:6px 0 }
   .badge { display:inline-block; padding:1px 7px; border-radius:6px; background:#f1f0eb; color:var(--ink); font-size:11px; font-weight:600; margin-right:6px }
+  .provider-cards { display:grid; gap:8px; margin-top:8px }
+  .provider-card { width:100%; text-align:left; padding:11px 13px; border-radius:12px; border:1.5px solid var(--line); background:white; display:grid; gap:3px; transition:border-color .15s,background .15s,box-shadow .15s }
+  .provider-card:hover { border-color:#c9c7be; background:#faf9f6 }
+  .provider-card.active { border-color:var(--accent); background:#fff7f3; box-shadow:0 1px 6px #ff75461f }
+  .provider-card .p-top { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13.5px; font-weight:600; color:var(--ink) }
+  .provider-card .p-dot { width:16px; height:16px; border-radius:50%; border:1.5px solid #cfcec7; flex:none; display:grid; place-items:center }
+  .provider-card.active .p-dot { border-color:var(--accent); background:var(--accent) }
+  .provider-card.active .p-dot:after { content:""; width:6px; height:6px; border-radius:50%; background:white }
+  .provider-card .p-sub { font-size:12px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:400 }
 </style>
 </head>
 <body>
@@ -237,9 +246,11 @@
         <span class="pill-track"></span>
       </span>
     </label>
-    <label for="adminModalProvider" style="margin-top:0;">Источник API</label>
-    <select id="adminModalProvider"></select>
-    <p id="adminProviderMeta" class="muted" style="margin-top:8px;font-size:12px;"></p>
+    <label style="margin-top:0;">Источник API</label>
+    <div id="adminProviderCards" class="provider-cards" role="radiogroup" aria-label="Источник API"></div>
+    <label for="adminModelOverride" style="margin-top:14px;">Модель (опционально переопределить)</label>
+    <input id="adminModelOverride" placeholder="По умолчанию для выбранного источника" autocomplete="off">
+    <p id="adminProviderMeta" class="muted" style="margin-top:8px;font-size:12px;word-break:break-all;"></p>
     <footer class="row" style="margin-top:18px;">
       <button type="button" id="adminLogoutBtn" class="mini-btn" style="color:var(--rust);">Выйти из режима</button>
       <form method="dialog"><button class="primary" style="width:auto;height:36px;padding:0 16px;">Готово</button></form>
@@ -407,22 +418,51 @@
     $("manualLlmFields").hidden = Boolean(selectedAdminId);
     $("status").style.cursor = loggedIn ? "pointer" : "default";
     $("status").title = loggedIn ? "Нажмите, чтобы переключить источник API" : "";
-    const cur = adminProviders.find(p => p.id === $("adminModalProvider").value);
-    $("adminProviderMeta").textContent = cur ? `Endpoint: ${cur.base_url} | Модель: ${cur.model}` : "Используется ручной ввод ключа (BYOK)";
+    const curVal = $("adminProvider").value || "";
+    for (const card of $("adminProviderCards").querySelectorAll(".provider-card")) {
+      const isCur = card.dataset.pid === curVal;
+      card.classList.toggle("active", isCur);
+      card.setAttribute("aria-checked", String(isCur));
+    }
+    const cur = adminProviders.find(p => p.id === curVal);
+    $("adminModelOverride").placeholder = cur ? cur.model : "Задается в ручных настройках";
+    $("adminModelOverride").disabled = !cur;
+    $("adminProviderMeta").textContent = cur ? `Endpoint: ${cur.base_url}` : "Используется ручной ввод ключа (BYOK)";
     syncLlmStatus();
   }
 
   function populateAdminSelects(savedPreset) {
-    for (const selId of ["adminProvider", "adminModalProvider"]) {
-      const opts = [
-        ...adminProviders.map(p => new Option(`${p.label} (${p.model})`, p.id)),
-        new Option("Свой ключ вручную (BYOK)", "")
-      ];
-      $(selId).replaceChildren(...opts);
-      if (adminProviders.some(p => p.id === savedPreset) || savedPreset === "") {
-        $(selId).value = savedPreset;
-      }
+    const shortModel = m => (m || "").split("/").slice(-1)[0] || m;
+    const opts = [
+      ...adminProviders.map(p => new Option(p.label, p.id)),
+      new Option("Свой ключ вручную (BYOK)", "")
+    ];
+    $("adminProvider").replaceChildren(...opts);
+    if (adminProviders.some(p => p.id === savedPreset) || savedPreset === "") {
+      $("adminProvider").value = savedPreset;
     }
+
+    const cards = [
+      ...adminProviders.map(p => ({ id: p.id, label: p.label, sub: shortModel(p.model) + " - " + p.base_url.replace(/^https?:\/\//, "") })),
+      { id: "", label: "Свой ключ вручную (BYOK)", sub: "Использовать ключ только в текущей вкладке" }
+    ];
+    $("adminProviderCards").replaceChildren(...cards.map(c => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "provider-card";
+      btn.dataset.pid = c.id;
+      btn.setAttribute("role", "radio");
+      btn.innerHTML = `<span class="p-top"><span>${esc(c.label)}</span><span class="p-dot"></span></span><span class="p-sub" title="${esc(c.sub)}">${esc(c.sub)}</span>`;
+      btn.onclick = () => {
+        $("adminProvider").value = c.id;
+        localStorage.setItem("reclab_admin_provider", c.id);
+        $("adminModelOverride").value = localStorage.getItem("reclab_admin_model_" + c.id) || "";
+        syncAdminUi();
+        changed();
+      };
+      return btn;
+    }));
+    $("adminModelOverride").value = localStorage.getItem("reclab_admin_model_" + ($("adminProvider").value || "")) || "";
   }
 
   async function tryAdminLogin(password, silent = false) {
@@ -702,7 +742,7 @@
             method,
             top_k:$("count").valueAsNumber,
             admin_provider_id: adminId,
-            model: (isLlm && !adminId) ? ($("model").value.trim() || null) : null,
+            model: isLlm ? (adminId ? ($("adminModelOverride").value.trim() || null) : ($("model").value.trim() || null)) : null,
             llm_api_key: (isLlm && !adminId) ? ($("apiKey").value.trim() || null) : null,
             llm_base_url: (isLlm && !adminId) ? ($("baseUrl").value.trim() || null) : null,
             llm_folder_id: (isLlm && !adminId) ? ($("folderId").value.trim() || null) : null
@@ -886,15 +926,17 @@
       syncAdminUi();
       changed();
     };
-    const onAdminProviderChange = (val) => {
-      $("adminProvider").value = val;
-      $("adminModalProvider").value = val;
+    $("adminProvider").onchange = () => {
+      const val = $("adminProvider").value;
       localStorage.setItem("reclab_admin_provider", val);
+      $("adminModelOverride").value = localStorage.getItem("reclab_admin_model_" + val) || "";
       syncAdminUi();
       changed();
     };
-    $("adminProvider").onchange = () => onAdminProviderChange($("adminProvider").value);
-    $("adminModalProvider").onchange = () => onAdminProviderChange($("adminModalProvider").value);
+    $("adminModelOverride").oninput = () => {
+      const pid = $("adminProvider").value || "";
+      localStorage.setItem("reclab_admin_model_" + pid, $("adminModelOverride").value.trim());
+    };
     try {
       // The service loads its models lazily. Finish health before requesting profiles.
       const health = await request("/health");
