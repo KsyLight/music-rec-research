@@ -213,9 +213,9 @@ python scripts/load_test.py --methods popularity cf_ease metadata_tfidf llm_dire
 | `Metadata TF-IDF (decay=0.05)` | **0.0875** | 0.0886 | 0.4000 | 0.4838 | 0.52 |
 | `CatBoost Hybrid (EASE+SASRec+Dense+TFIDF)` | 0.0867 | **0.0907** | **0.4043** | 0.5871 | 0.01 |
 | `CF (EASE l2=200, binary)` | 0.0842 | 0.0893 | 0.3971 | 0.5777 | 2.63 |
-| `Dense BGE (BAAI/bge-base-en-v1.5)` | 0.0817 | 0.0793 | 0.3855 | 0.5323 | 0.10 |
+| `Dense BGE (BAAI/bge-base-en-v1.5)` | 0.0817 | 0.0839 | 0.3855 | 0.5323 | 0.10 |
 | `SASRec (rerank EASE pool)` | 0.0812 | 0.0847 | 0.3957 | **0.6264** | 2.16 |
-| `SASRec (full catalog)` | 0.0498 | 0.0490 | 0.2580 | 0.6552 | - |
+| `SASRec (full catalog)` | 0.0498 | 0.0585 | 0.2246 | 0.6552 | 2.16 |
 | `Popularity` | 0.0315 | 0.0332 | 0.1710 | 0.4150 | 0.05 |
 
 ### 2. Сравнение всех моделей на стратифицированной подвыборке LLM (50 пользователей)
