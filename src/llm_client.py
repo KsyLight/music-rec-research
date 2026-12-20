@@ -273,17 +273,17 @@ def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict
         model=os.getenv("POLZA_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
     )
 
-    # 2. Corporate MWS Code (DeepSeek v4.1-flash)
-    mws_source = os.getenv("MWSCODE_SOURCE", "").strip()
-    mws_headers = {"X-Source": mws_source} if mws_source else {}
+    # 2. Custom OpenAI-compatible gateway
+    custom_source = os.getenv("CUSTOM_LLM_SOURCE_HEADER", "").strip()
+    custom_headers = {"X-Source": custom_source} if custom_source else {}
     _register(
-        pid="mwscode_corp",
-        label="MWS Code (корпоративный)",
-        base_url=os.getenv("MWSCODE_BASE_URL", ""),
-        api_key=os.getenv("MWSCODE_DEFAULT_TOKEN", ""),
-        model=os.getenv("MWSCODE_DEFAULT_MODEL", "deepseek-v4.1-flash"),
-        extra_headers=mws_headers,
-        tls_verify=os.getenv("MWSCODE_TLS_VERIFY", "false").lower() != "false",
+        pid="custom_openai",
+        label="Внешний OpenAI-шлюз",
+        base_url=os.getenv("CUSTOM_LLM_BASE_URL", ""),
+        api_key=os.getenv("CUSTOM_LLM_API_KEY", ""),
+        model=os.getenv("CUSTOM_LLM_MODEL", "deepseek-v4.1-flash"),
+        extra_headers=custom_headers,
+        tls_verify=os.getenv("CUSTOM_LLM_TLS_VERIFY", "true").lower() != "false",
     )
 
     # 3. Yandex Cloud AI Studio
