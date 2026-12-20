@@ -50,7 +50,7 @@ class SASRec(nn.Module):
         d_model: int = 128,
         n_heads: int = 4,
         n_layers: int = 2,
-        dropout: float = 0.2,
+        dropout: float = 0.3,
     ) -> None:
         super().__init__()
         self.n_items = n_items
@@ -67,7 +67,7 @@ class SASRec(nn.Module):
             batch_first=True,
             norm_first=True,
         )
-        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers)
+        self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=n_layers, enable_nested_tensor=False)
         self.final_norm = nn.LayerNorm(d_model)
         self._init_weights()
 
@@ -109,10 +109,14 @@ def train_sasrec(
     n_heads: int = 4,
     n_layers: int = 2,
     epochs: int = 18,
-    batch_size: int = 256,
-    n_neg: int = 64,
+    batch_size: int = 128,
     lr: float = 1.5e-3,
+    dropout: float = 0.3,
+    weight_decay: float = 1e-3,
+    label_smoothing: float = 0.05,
+    chunk_size: int = 2048,
 ) -> Tuple[SASRec, List[float], float]:
+    """Train SASRec with exact full-catalog Cross-Entropy (chunked for low VRAM usage)."""
     ds = SeqDataset(list(seqs_dict.values()), max_len=max_len, window_step=50)
     loader = DataLoader(
         ds,
@@ -123,8 +127,15 @@ def train_sasrec(
         pin_memory=(device == "cuda"),
     )
 
-    model = SASRec(n_items=n_items, max_len=max_len, d_model=d_model, n_heads=n_heads, n_layers=n_layers).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
+    model = SASRec(
+        n_items=n_items,
+        max_len=max_len,
+        d_model=d_model,
+        n_heads=n_heads,
+        n_layers=n_layers,
+        dropout=dropout,
+    ).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     use_amp = device == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
@@ -144,17 +155,20 @@ def train_sasrec(
             with torch.autocast(device_type=device, dtype=amp_dtype, enabled=use_amp):
                 h = model.encode(x)
                 h_valid = h[mask]
-                pos_ids = y[mask]
-                pos_emb = model.item_emb(pos_ids)
-                pos_logits = (h_valid * pos_emb).sum(dim=-1, keepdim=True)
+                pos_ids = y[mask] - 1  # 0-based index into item_emb.weight[1:]
+                item_w = model.item_emb.weight[1:]
 
-                neg_ids = torch.randint(1, n_items + 1, (h_valid.size(0), n_neg), device=device)
-                neg_emb = model.item_emb(neg_ids)
-                neg_logits = torch.bmm(neg_emb, h_valid.unsqueeze(-1)).squeeze(-1)
-
-                logits = torch.cat([pos_logits, neg_logits], dim=1)
-                targets = torch.zeros(h_valid.size(0), dtype=torch.long, device=device)
-                loss = F.cross_entropy(logits, targets)
+                # Chunked full-catalog softmax avoids OOM while giving exact full-softmax gradients
+                n_tok = h_valid.size(0)
+                total_loss = h_valid.new_zeros(())
+                for start in range(0, n_tok, chunk_size):
+                    h_c = h_valid[start : start + chunk_size]
+                    t_c = pos_ids[start : start + chunk_size]
+                    logits_c = torch.matmul(h_c, item_w.t())
+                    total_loss = total_loss + F.cross_entropy(
+                        logits_c, t_c, reduction="sum", label_smoothing=label_smoothing
+                    )
+                loss = total_loss / max(n_tok, 1)
 
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
