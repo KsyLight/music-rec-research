@@ -1,9 +1,10 @@
+import concurrent.futures
 import json
 import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -125,8 +126,9 @@ def extract_catalog_llm_features(
     output_path: Optional[Path] = None,
     batch_size: int = 15,
     model: Optional[str] = None,
+    max_workers: int = 5,
 ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
-    """Extract structured musical tags (genres, mood, vocal, instruments, era) in resumable batches."""
+    """Extract structured musical tags (genres, mood, vocal, instruments, era) in parallel resumable batches."""
     existing_df = pd.DataFrame()
     done_ids = set()
     if output_path is not None and output_path.exists():
@@ -134,6 +136,7 @@ def extract_catalog_llm_features(
         done_ids = set(existing_df["track_idx"].astype(int).tolist())
 
     todo_ids = [int(t) for t in dict.fromkeys(track_ids) if int(t) not in done_ids]
+    batches = [todo_ids[i : i + batch_size] for i in range(0, len(todo_ids), batch_size)]
     new_rows: List[Dict[str, Any]] = []
     stats = {
         "total_requested": len(set(track_ids)),
@@ -150,63 +153,63 @@ def extract_catalog_llm_features(
     system_msg = (
         "You are a music metadata annotator. For each given track, extract concise lowercase English tags "
         "covering genre, mood, vocal style, instruments, and era based on the artist, track title, and existing tags. "
-        "Respond strictly as a JSON object with key 'items': a list of objects "
+        "Keep reasoning minimal and respond strictly as a JSON object with key 'items': a list of objects "
         "{'track_idx': int, 'llm_tags': [str, ...]} with 5 to 8 short tags per track."
     )
 
-    for start in range(0, len(todo_ids), batch_size):
-        batch = todo_ids[start : start + batch_size]
+    def _process_batch(batch: List[int]) -> Tuple[Any, List[Dict[str, Any]]]:
         lines = [catalog_index.compact_card(tid) for tid in batch]
         user_msg = "Annotate these tracks:\n" + "\n".join(lines)
-
         res = client.chat(
             messages=[
                 {"role": "system", "content": system_msg},
                 {"role": "user", "content": user_msg},
             ],
             model=model,
-            max_tokens=2400,
+            max_tokens=2800,
             json_mode=True,
         )
-        stats["batches_run"] += 1
-        stats["llm_calls"] += 1
-        stats["prompt_tokens"] += res.prompt_tokens
-        stats["completion_tokens"] += res.completion_tokens
-        stats["cost_usd"] += res.cost_usd
-        stats["total_latency_ms"] += res.latency_ms
+        rows: List[Dict[str, Any]] = []
+        if res.status == "ok":
+            parsed = extract_json_object(res.content)
+            items = (parsed or {}).get("items")
+            if isinstance(items, list):
+                batch_set = set(batch)
+                for obj in items:
+                    if not isinstance(obj, dict) or "track_idx" not in obj:
+                        continue
+                    try:
+                        tid = int(obj["track_idx"])
+                    except (TypeError, ValueError):
+                        continue
+                    if tid not in batch_set:
+                        continue
+                    raw_tags = obj.get("llm_tags") or []
+                    clean_tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()][:10]
+                    rows.append({"track_idx": tid, "llm_tags": clean_tags})
+        return res, rows
 
-        if res.status != "ok":
-            stats["errors"] += 1
-            if res.status in ("unconfigured", "budget_exceeded"):
-                break
-            continue
+    if batches:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+            futs = [ex.submit(_process_batch, b) for b in batches]
+            for idx, fut in enumerate(concurrent.futures.as_completed(futs), start=1):
+                res, rows = fut.result()
+                stats["batches_run"] += 1
+                stats["llm_calls"] += 1
+                stats["prompt_tokens"] += res.prompt_tokens
+                stats["completion_tokens"] += res.completion_tokens
+                stats["cost_usd"] += res.cost_usd
+                stats["total_latency_ms"] += res.latency_ms
+                if res.status != "ok" or not rows:
+                    stats["errors"] += 1
+                else:
+                    new_rows.extend(rows)
 
-        parsed = extract_json_object(res.content)
-        items = (parsed or {}).get("items")
-        if not isinstance(items, list):
-            stats["errors"] += 1
-            continue
-
-        batch_set = set(batch)
-        for obj in items:
-            if not isinstance(obj, dict) or "track_idx" not in obj:
-                continue
-            try:
-                tid = int(obj["track_idx"])
-            except (TypeError, ValueError):
-                continue
-            if tid not in batch_set:
-                continue
-            raw_tags = obj.get("llm_tags") or []
-            clean_tags = [str(t).strip().lower() for t in raw_tags if str(t).strip()][:10]
-            new_rows.append({"track_idx": tid, "llm_tags": clean_tags})
-
-        # Checkpoint after each batch so long runs can resume cleanly
-        if output_path is not None and new_rows:
-            combined = pd.concat([existing_df, pd.DataFrame(new_rows)], ignore_index=True)
-            combined = combined.drop_duplicates(subset=["track_idx"], keep="last")
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            combined.to_parquet(output_path, index=False, compression="zstd")
+                if output_path is not None and new_rows and (idx % 5 == 0 or idx == len(batches)):
+                    combined = pd.concat([existing_df, pd.DataFrame(new_rows)], ignore_index=True)
+                    combined = combined.drop_duplicates(subset=["track_idx"], keep="last")
+                    output_path.parent.mkdir(parents=True, exist_ok=True)
+                    combined.to_parquet(output_path, index=False, compression="zstd")
 
     if new_rows:
         result_df = pd.concat([existing_df, pd.DataFrame(new_rows)], ignore_index=True)
@@ -235,7 +238,8 @@ class MetadataWithLLMFeaturesReranker(MetadataReranker):
             merged_tags = []
             for row in enriched.itertuples(index=False):
                 base_tags = [str(t) for t in (row.tags if row.tags is not None else [])]
-                extra = [str(t) for t in (llm_map.get(int(row.track_idx)) or [])]
+                raw_extra = llm_map.get(int(row.track_idx))
+                extra = [str(t) for t in raw_extra] if raw_extra is not None else []
                 merged_tags.append(base_tags + extra)
             enriched["tags"] = merged_tags
         return super().fit(enriched)
@@ -603,3 +607,46 @@ class AgentLLMReranker:
             trace=trace,
             budget_exhausted=True,
         )
+
+
+def run_parallel_with_checkpoints(
+    rows_df: pd.DataFrame,
+    worker_fn: Callable[[Any], Dict[str, Any]],
+    checkpoint_path: Path,
+    max_workers: int = 5,
+    checkpoint_every: int = 10,
+) -> pd.DataFrame:
+    """Execute worker_fn over rows_df in parallel threads with resumable parquet checkpoints."""
+    checkpoint_path = Path(checkpoint_path)
+    existing_df = pd.DataFrame()
+    done_uids = set()
+    if checkpoint_path.exists():
+        existing_df = pd.read_parquet(checkpoint_path)
+        if not existing_df.empty and "user_id" in existing_df.columns:
+            done_uids = set(existing_df["user_id"].tolist())
+
+    todo_rows = [r for r in rows_df.itertuples(index=False) if r.user_id not in done_uids]
+    new_records: List[Dict[str, Any]] = []
+
+    if todo_rows:
+        checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+            futs = [ex.submit(worker_fn, row) for row in todo_rows]
+            for idx, fut in enumerate(concurrent.futures.as_completed(futs), start=1):
+                new_records.append(fut.result())
+                if idx % checkpoint_every == 0 or idx == len(todo_rows):
+                    combined = pd.concat([existing_df, pd.DataFrame(new_records)], ignore_index=True)
+                    combined = combined.drop_duplicates(subset=["user_id"], keep="last")
+                    combined.to_parquet(checkpoint_path, index=False, compression="zstd")
+
+    if new_records:
+        combined = pd.concat([existing_df, pd.DataFrame(new_records)], ignore_index=True)
+        combined = combined.drop_duplicates(subset=["user_id"], keep="last")
+        combined.to_parquet(checkpoint_path, index=False, compression="zstd")
+    else:
+        combined = existing_df
+
+    target_uids = set(rows_df["user_id"].tolist())
+    if not combined.empty and "user_id" in combined.columns:
+        return combined[combined["user_id"].isin(target_uids)].reset_index(drop=True)
+    return combined
