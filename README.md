@@ -105,7 +105,8 @@ flowchart LR
 | --- | --- | --- | --- |
 | [`01_eda_and_baselines.ipynb`](notebooks/01_eda_and_baselines.ipynb) | CPU | EDA (целостность, пропуски, сезонность, long-tail, метаданные) + базовые модели (`Popularity`, `Item-kNN`, `EASE`, `Metadata TF-IDF`) и анализ подгрупп. | EDA-отчет, базовые метрики и замороженные пулы кандидатов (`data/artifacts/test_pools.parquet`). |
 | [`02_neural_colab_l4.ipynb`](notebooks/02_neural_colab_l4.ipynb) | GPU (Colab L4) | Последовательный трансформер `SASRec` (`src/neural.py`), плотные эмбеддинги `BAAI/bge-base-en-v1.5` и гибридный `CatBoostRanker (YetiRank)`. | Нейросетевые и гибридные предсказания (`data/artifacts/neural_*`) на тех же пулах. |
-| [`03_llm_and_evaluation.ipynb`](notebooks/03_llm_and_evaluation.ipynb) | CPU + LLM API | Многопоточный прогон с чекпоинтами: LLM-признаки, `DirectLLMReranker` (+ *position bias*, *cold-start*), `ReAct Agent`, `LangGraph Critic Agent` (MLflow), итоговая таблица всех моделей, 95% бутстрэп (*forest plot*) и фронт Парето. | Полная статистическая проверка гипотез и графики компромиссов качество / задержка / стоимость. |
+| [`03_llm_and_evaluation.ipynb`](notebooks/03_llm_and_evaluation.ipynb) | CPU + LLM API | Многопоточный прогон с чекпоинтами (50 пользователей, Yandex Cloud): LLM-признаки, `DirectLLMReranker` (+ *position bias*, *cold-start*), `ReAct Agent`, `LangGraph Critic Agent` (MLflow), итоговая таблица всех моделей, 95% бутстрэп (*forest plot*) и фронт Парето. | Полная статистическая проверка гипотез и графики компромиссов качество / задержка / стоимость (`data/artifacts/llm_*`). |
+| [`03b_llm_150_mwscode.ipynb`](notebooks/03b_llm_150_mwscode.ipynb) | CPU + Corp API | Отдельный расширенный прогон на всех **150 стратифицированных пользователях** (*position bias* на 50) через корпоративный `MWS Code` с изолированным сохранением чекпоинтов. | Расширенные артефакты (`data/artifacts/mws150/`) без перезаписи основного прогона. |
 
 ## Метрики и интерпретация
 
@@ -157,7 +158,7 @@ music-rec-research/
 │   ├── processed/           # Замороженный 12-месячный срез и каталог метаданных (Parquet)
 │   └── artifacts/           # Общие пулы кандидатов, конфиги и результаты экспериментов
 ├── monitoring/              # Конфиг Prometheus и готовые дашборды Grafana
-├── notebooks/               # 3 последовательных ноутбука (01..03)
+├── notebooks/               # 3 основных ноутбука (01..03) + расширенный 03b (150 польз.)
 ├── scripts/                 # Сборка датасета (build_dataset.py) и нагрузочный тест (load_test.py)
 ├── src/                     # Переиспользуемые модули (metrics, baselines, llm_client, llm_pipeline)
 ├── tests/                   # Автотесты pytest (метрики, LLM-пайплайн, FastAPI и /metrics)
