@@ -39,20 +39,19 @@ def test_profiles_tracks_and_baselines():
 
 
 def test_admin_providers_auth(monkeypatch):
-    monkeypatch.setenv("ADMIN_TOKEN", "secret-test-pin")
+    monkeypatch.setenv("ADMIN_MODE_ENABLED", "false")
     assert client.get("/api/admin/providers").status_code == 403
-    assert client.get("/api/admin/providers", headers={"X-Admin-Token": "wrong"}).status_code == 403
+    r_forbid = client.post(
+        "/api/recommend",
+        json={"method": "llm_direct", "user_id": "user_000001", "top_k": 5, "admin_provider_id": "polza_deepseek"},
+    )
+    assert r_forbid.status_code == 403
 
-    r_ok = client.get("/api/admin/providers", headers={"X-Admin-Token": "secret-test-pin"})
+    monkeypatch.setenv("ADMIN_MODE_ENABLED", "true")
+    r_ok = client.get("/api/admin/providers")
     assert r_ok.status_code == 200
     body = r_ok.json()
     assert "providers" in body
     for p in body["providers"]:
         assert "api_key" not in p
         assert "config" not in p
-
-    r_forbid = client.post(
-        "/api/recommend",
-        json={"method": "llm_direct", "user_id": "user_000001", "top_k": 5, "admin_provider_id": "polza_deepseek"},
-    )
-    assert r_forbid.status_code == 403

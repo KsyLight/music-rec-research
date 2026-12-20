@@ -158,6 +158,22 @@
   #refresh { color:var(--rust) }
   #metrics-body { overflow:auto; margin:18px 0 }
   @media(max-width:480px) { dialog { padding:14px; font-size:13px } dialog th { font-size:11px } }
+  .pill-toggle { display:inline-flex; align-items:center; gap:7px; padding:4px 10px 4px 6px; border-radius:999px; border:1px solid var(--line); background:var(--paper); font-size:12px; font-weight:600; color:var(--muted); cursor:pointer; user-select:none; transition:background .15s,border-color .15s,color .15s }
+  .pill-toggle input { position:absolute; opacity:0; width:1px; height:1px; pointer-events:none }
+  .pill-track { width:30px; height:17px; border-radius:999px; background:#cfcec7; position:relative; transition:background .15s; flex:none }
+  .pill-track:after { content:""; position:absolute; top:2px; left:2px; width:13px; height:13px; border-radius:50%; background:white; box-shadow:0 1px 2px #0003; transition:transform .15s }
+  .pill-toggle input:checked + .pill-track { background:var(--accent) }
+  .pill-toggle input:checked + .pill-track:after { transform:translateX(13px) }
+  .pill-toggle.active { background:#fff1e9; border-color:#f4bfa8; color:var(--rust) }
+  .mini-btn { height:32px; padding:0 10px; border-radius:8px; border:1px solid #dcdcd5; background:white; font-size:12px; color:var(--ink) }
+  .mini-btn:hover { border-color:#98968e; color:var(--rust) }
+  .search-list button.picked { background:#f3f2ec; color:var(--muted) }
+  .loader-box { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap }
+  .spinner { width:18px; height:18px; border:2.5px solid #e6e5df; border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; flex:none }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  .trace-list { margin:10px 0 0; padding-left:18px }
+  .trace-list li { margin:6px 0 }
+  .badge { display:inline-block; padding:1px 7px; border-radius:6px; background:#f1f0eb; color:var(--ink); font-size:11px; font-weight:600; margin-right:6px }
 </style>
 </head>
 <body>
@@ -183,6 +199,11 @@
     </nav>
     <div class="links">
       <span id="catalog"></span><span class="status" id="status">Проверка LLM</span>
+      <label class="pill-toggle" id="adminHeaderWrap" title="Переключить режим администратора (серверные API-пресеты)" hidden>
+        <input id="adminToggle" type="checkbox">
+        <span class="pill-track"></span>
+        <span>Админ</span>
+      </label>
       <button id="metrics-open" aria-haspopup="dialog">Метрики</button>
       <a href="/docs" target="_blank" rel="noopener">API<svg class="icon"><use href="#external"/></svg></a>
     </div>
@@ -209,7 +230,10 @@
         <button type="button" id="custom" aria-pressed="false">Свои треки</button>
       </div>
       <div id="profiles">
-        <label for="user">Профиль слушателя</label>
+        <div class="row" style="margin:16px 0 7px;">
+          <label for="user" style="margin:0;">Профиль слушателя</label>
+          <button type="button" id="randomUser" class="mini-btn" style="height:26px;padding:0 8px;">Случайный</button>
+        </div>
         <select id="user"><option value="">Загрузка…</option></select>
         <details class="history" id="history" open>
           <summary><svg class="icon"><use href="#clock"/></svg>Недавние прослушивания</summary>
@@ -217,7 +241,10 @@
         </details>
       </div>
       <div id="tracks" hidden>
-        <label for="search">Поиск в каталоге</label>
+        <div class="row" style="margin:16px 0 7px;">
+          <label for="search" style="margin:0;">Поиск в каталоге</label>
+          <button type="button" id="clearChosen" class="mini-btn" style="height:26px;padding:0 8px;" hidden>Очистить</button>
+        </div>
         <input type="search" id="search" placeholder="Трек или исполнитель" autocomplete="off">
         <div id="chosen"></div>
         <div class="search-list" id="matches"></div>
@@ -230,23 +257,9 @@
         <select id="methodB"></select>
       </div>
       <div id="modelField" hidden>
-        <div id="adminBox" style="padding:10px;border:1px dashed var(--line);border-radius:10px;margin-bottom:10px;">
-          <div id="adminLocked">
-            <label for="adminPin">Режим админа (сохраненные API сервера)</label>
-            <div class="row" style="gap:6px;">
-              <input id="adminPin" type="password" placeholder="PIN / токен админа" autocomplete="off" style="flex:1;">
-              <button type="button" id="adminLogin" style="padding:0 10px;">Войти</button>
-            </div>
-            <small id="adminErr" style="color:#c2410c;" hidden></small>
-          </div>
-          <div id="adminUnlocked" hidden>
-            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;">
-              <strong style="font-size:12px;color:#15803d;">Админ-режим активен</strong>
-              <button type="button" id="adminLogout" style="padding:2px 8px;font-size:12px;">Выйти</button>
-            </div>
-            <label for="adminProvider">Выбор сохраненного API</label>
-            <select id="adminProvider"></select>
-          </div>
+        <div id="adminPresetWrap" style="padding:10px;border:1px solid #f4bfa8;background:#fff7f3;border-radius:10px;margin:12px 0 6px;" hidden>
+          <label for="adminProvider" style="margin:0 0 6px;color:var(--rust);">Сохраненный API админа</label>
+          <select id="adminProvider"></select>
         </div>
 
         <div id="manualLlmFields">
@@ -353,29 +366,27 @@
     ollama: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
   };
   let serverLlmConfigured = false;
-  let adminToken = localStorage.getItem("reclab_admin_token") || "";
+  let adminModeAvailable = false;
+  let adminEnabled = localStorage.getItem("reclab_admin_enabled") === "true";
   let adminProviders = [];
 
   function syncAdminUi() {
-    const unlocked = Boolean(adminToken && adminProviders.length);
-    $("adminLocked").hidden = unlocked;
-    $("adminUnlocked").hidden = !unlocked;
-    const selectedAdminId = unlocked ? ($("adminProvider").value || "") : "";
+    const active = Boolean(adminModeAvailable && adminEnabled && adminProviders.length);
+    $("adminHeaderWrap").hidden = !adminModeAvailable;
+    $("adminHeaderWrap").classList.toggle("active", active);
+    $("adminToggle").checked = active;
+    $("adminPresetWrap").hidden = !active;
+    const selectedAdminId = active ? ($("adminProvider").value || "") : "";
     $("manualLlmFields").hidden = Boolean(selectedAdminId);
     syncLlmStatus();
   }
 
-  async function tryAdminLogin(token, silent = false) {
-    const clean = (token || "").trim();
-    if (!clean) return false;
+  async function loadAdminProviders() {
     try {
-      const data = await request("/api/admin/providers", {
-        headers: { "X-Admin-Token": clean }
-      });
-      adminToken = clean;
+      const data = await request("/api/admin/providers");
       adminProviders = data.providers || [];
-      localStorage.setItem("reclab_admin_token", clean);
-      const savedPreset = localStorage.getItem("reclab_admin_provider") || (adminProviders[0]?.id || "");
+      if (!adminProviders.length) return;
+      const savedPreset = localStorage.getItem("reclab_admin_provider") || adminProviders[0].id;
       const opts = [
         ...adminProviders.map(p => new Option(`${p.label} (${p.model})`, p.id)),
         new Option("Свой ключ вручную (BYOK)", "")
@@ -384,21 +395,10 @@
       if (adminProviders.some(p => p.id === savedPreset) || savedPreset === "") {
         $("adminProvider").value = savedPreset;
       }
-      $("adminErr").hidden = true;
-      $("adminPin").value = "";
       syncAdminUi();
-      return true;
-    } catch (err) {
-      if (!silent) {
-        $("adminErr").textContent = err.message || "Неверный токен админа";
-        $("adminErr").hidden = false;
-      } else {
-        localStorage.removeItem("reclab_admin_token");
-      }
-      adminToken = "";
+    } catch {
       adminProviders = [];
       syncAdminUi();
-      return false;
     }
   }
 
@@ -426,7 +426,7 @@
   }
 
   function syncLlmStatus() {
-    const adminId = (adminToken && adminProviders.length) ? ($("adminProvider")?.value || "") : "";
+    const adminId = (adminModeAvailable && adminEnabled && adminProviders.length) ? ($("adminProvider")?.value || "") : "";
     const hasSessionKey = Boolean($("apiKey").value.trim());
     const ready = Boolean(adminId) || hasSessionKey || serverLlmConfigured;
     if (adminId) {
@@ -441,7 +441,7 @@
 
   const selected = new Map();
   let profiles = [], comparing = false, custom = false, busy = false;
-  let searchTimer, searchId = 0, revision = 0;
+  let searchTimer, searchId = 0, revision = 0, activeController = null, elapsedTimer = null;
 
   async function request(url, options) {
     const response = await fetch(url, options);
@@ -494,7 +494,9 @@
         const button = document.createElement("button");
         button.type = "button";
         const label = track.artist_name + " - " + track.track_name;
-        button.innerHTML = `<span>${esc(label)}</span><small title="Слушатели">${number(track.train_listeners)}</small>`;
+        const already = selected.has(track.track_idx);
+        if (already) button.classList.add("picked");
+        button.innerHTML = `<span>${esc(label)}${already ? " (добавлен)" : ""}</span><small title="Слушатели">${number(track.train_listeners)}</small>`;
         button.onclick = () => {
           if (selected.has(track.track_idx)) return;
           selected.set(track.track_idx,label);
@@ -502,8 +504,17 @@
           chip.type = "button";
           chip.textContent = label + " ×";
           chip.setAttribute("aria-label","Убрать " + label);
-          chip.onclick = () => { selected.delete(track.track_idx); chip.remove(); changed(); };
+          chip.onclick = () => {
+            selected.delete(track.track_idx);
+            chip.remove();
+            $("clearChosen").hidden = selected.size === 0;
+            changed();
+            search();
+          };
           $("chosen").append(chip);
+          $("clearChosen").hidden = false;
+          button.classList.add("picked");
+          button.firstElementChild.textContent = label + " (добавлен)";
           changed();
         };
         $("matches").append(button);
@@ -546,14 +557,13 @@
   }
 
   function diagnostics(data) {
-    const stages = Object.entries(data.stage_latency_ms || {}).map(([name,time]) => `${esc(name)} - ${number(time)} мс`);
-    const trace = (data.trace || []).map(s => `<li><b>${esc(s.action)} ${esc(s.tool || "")}</b>
-      ${s.tool_latency_ms ? number(s.tool_latency_ms) + " мс" : ""} ${esc(s.thought || s.reason || s.error || "")}</li>`);
+    const stages = Object.entries(data.stage_latency_ms || {}).map(([name,time]) => `${esc(name)}: ${number(time)} мс`);
+    const trace = (data.trace || []).map(s => `<li><span class="badge">${esc(s.action)}${s.tool ? " / " + esc(s.tool) : ""}</span>${s.tool_latency_ms ? number(s.tool_latency_ms) + " мс - " : ""}${esc(s.thought || s.reason || s.error || "")}</li>`);
+    const modelInfo = data.model && data.model !== "none" ? `Модель: ${esc(data.model)} | ` : "";
     return `<details class="stats"><summary>Подробности расчёта</summary>
-      <p>${stages.join(" · ")}</p>
-      <p>Вызовы LLM - ${number(data.llm_calls)} · Токены на входе / выходе - ${number(data.prompt_tokens)} / ${number(data.completion_tokens)}
-      · Стоимость - $${Number(data.cost_usd).toFixed(5)}</p>
-      ${trace.length ? `<ol>${trace.join("")}</ol>` : ""}</details>`;
+      <p>${stages.join(" | ")}</p>
+      <p>${modelInfo}Вызовы LLM: ${number(data.llm_calls)} | Токены (in / out): ${number(data.prompt_tokens)} / ${number(data.completion_tokens)} | Оценка: $${Number(data.cost_usd).toFixed(5)}</p>
+      ${trace.length ? `<ol class="trace-list">${trace.join("")}</ol>` : ""}</details>`;
   }
 
   function list(data, overlap, prefix) {
@@ -563,7 +573,7 @@
     return `<article>
       <div class="row head">
         <h2>${prefix}${esc(methods[data.requested_method])}</h2>
-        <span class="muted" title="Время ответа и отношение числа исполнителей к числу треков">${number(data.latency_ms)} мс · Уникальных исполнителей ${diversity}%</span>
+        <span class="muted" title="Время ответа и доля уникальных исполнителей">${number(data.latency_ms)} мс | Уникальных исполнителей ${diversity}%</span>
       </div>
       ${data.used_fallback ? `<p class="warning">Замена метода на ${esc(methods[data.actual_method] || data.actual_method)}. ${esc(data.fallback_reason || "")}</p>` : ""}
       <div class="track labels"><span>№</span><span>Трек</span><span class="genres">Теги</span><span class="listeners">Слушатели</span></div>
@@ -573,7 +583,7 @@
         return `<div class="track ${match ? "match" : ""}">
           <span class="muted" ${match ? 'title="Есть в обеих подборках"' : ""}>${t.rank}</span>
           <div class="row">${song(t.artist_name,t.track_name)}</div>
-          <span class="genres" title="${esc(tags.join(", "))}">${esc(tags.slice(0,2).join(" · ") || "-")}</span>
+          <span class="genres" title="${esc(tags.join(", "))}">${esc(tags.slice(0,2).join(", ") || "-")}</span>
           <span class="listeners"><span class="bar"><i style="width:${100*t.train_listeners/max}%"></i></span>${number(t.train_listeners)}</span>
         </div>`;
       }).join("") || '<p class="stats">Для этой истории треков не нашлось.</p>'}
@@ -584,20 +594,20 @@
   function render([a,b], source) {
     const ids = new Set(a.recommendations.map(t => t.track_idx));
     const overlap = new Set((b?.recommendations || []).map(t => t.track_idx).filter(id => ids.has(id)));
-    const caption = b ? `Совпадений - ${overlap.size} из ${ids.size} (${Math.round(100*overlap.size/Math.max(ids.size,1))}%)` : tracks(ids.size);
+    const caption = b ? `Совпадений: ${overlap.size} из ${ids.size} (${Math.round(100*overlap.size/Math.max(ids.size,1))}%)` : tracks(ids.size);
     $("results").innerHTML = `<div class="hero">
       <p class="eyebrow">${esc(source)}</p>
       <h1>${b ? "Сравнение" : "Подборка"}</h1>
-      <p class="caption">${caption}${overlap.size ? " · выделены цветом" : ""}</p>
+      <p class="caption">${caption}${overlap.size ? " - выделены цветом" : ""}</p>
     </div>
-    ${b ? `<div class="compare">${list(a,overlap,"A · ")}${list(b,overlap,"B · ")}</div>` : list(a,overlap,"")}`;
+    ${b ? `<div class="compare">${list(a,overlap,"A: ")}${list(b,overlap,"B: ")}</div>` : list(a,overlap,"")}`;
     const sleeve = $("sleeve").content.cloneNode(true);
     sleeve.querySelector(".grooves").innerHTML = Array.from({length:46},(_,i) => `<circle r="${60+2*i}" opacity="${i%8 ? .42 : 1}"/>`).join("");
     $("results").firstElementChild.append(sleeve);
   }
 
   async function run(initial = false) {
-    if (busy) return;
+    if (activeController) activeController.abort();
     const profile = profiles[$("user").value];
     if (custom ? !selected.size : !profile) {
       $("notice").textContent = custom ? "Добавьте хотя бы один трек из поиска." : "Выберите профиль.";
@@ -607,21 +617,31 @@
       $("notice").textContent = "Для сравнения выберите разные методы.";
       return;
     }
-    const source = custom ? "Свои треки" : "Профиль " + profile.user_id.replace(/^user_/,"");
+    const source = custom ? `Свои треки (${selected.size})` : "Профиль " + profile.user_id.replace(/^user_/,"");
     const history = custom ? {custom_track_ids:[...selected.keys()]} : {user_id:profile.user_id};
-    const current = revision;
+    const controller = new AbortController();
+    activeController = controller;
+    const hasLlm = activeMethods().some(m => m.startsWith("llm_"));
+    const startedAt = performance.now();
     busy = $("run").disabled = true;
     $("notice").textContent = "";
     $("action").textContent = "Подбираем…";
-    $("results").innerHTML = '<div class="message">Подбираем треки…</div>';
+    $("results").innerHTML = `<div class="message"><div class="loader-box">
+      <div class="row"><span class="spinner"></span><div><b>Подбираем треки…</b> <span class="muted" id="elapsed">0.0 с</span>${hasLlm ? '<br><small>LLM/агент может занять 5-40 сек.</small>' : ''}</div></div>
+      <button type="button" id="cancelRun" class="mini-btn">Отменить</button>
+    </div></div>`;
+    $("cancelRun").onclick = () => controller.abort();
+    clearInterval(elapsedTimer);
+    elapsedTimer = setInterval(() => {
+      const el = $("elapsed");
+      if (el) el.textContent = ((performance.now() - startedAt) / 1000).toFixed(1) + " с";
+    }, 100);
     try {
       const data = await Promise.all(activeMethods().map(method => {
         const isLlm = method.startsWith("llm_");
-        const adminId = (isLlm && adminToken && adminProviders.length) ? ($("adminProvider").value || null) : null;
-        const headers = {"Content-Type":"application/json"};
-        if (adminId && adminToken) headers["X-Admin-Token"] = adminToken;
+        const adminId = (isLlm && adminModeAvailable && adminEnabled && adminProviders.length) ? ($("adminProvider").value || null) : null;
         return request("/api/recommend",{
-          method:"POST", headers,
+          method:"POST", headers:{"Content-Type":"application/json"}, signal: controller.signal,
           body:JSON.stringify({
             ...history,
             method,
@@ -634,14 +654,21 @@
           })
         });
       }));
-      if (revision === current) render(data,source);
+      if (activeController === controller) render(data, source);
     } catch (error) {
-      if (revision === current) $("results").innerHTML = `<p class="message">Не удалось собрать подборку. ${esc(error.message)}</p>`;
+      if (error.name === "AbortError") {
+        if (activeController === controller) $("results").innerHTML = '<div class="message">Запрос отменен.</div>';
+      } else if (activeController === controller) {
+        $("results").innerHTML = `<p class="message">Не удалось собрать подборку. ${esc(error.message)}</p>`;
+      }
     } finally {
-      busy = $("run").disabled = false;
-      $("action").textContent = comparing ? "Сравнить методы" : "Собрать подборку";
-      if (revision !== current) $("results").innerHTML = '<p class="message">Настройки изменились. Запустите расчёт ещё раз.</p>';
-      else if (!initial && matchMedia("(max-width:760px)").matches) $("results").scrollIntoView();
+      if (activeController === controller) {
+        clearInterval(elapsedTimer);
+        activeController = null;
+        busy = $("run").disabled = false;
+        $("action").textContent = comparing ? "Сравнить методы" : "Собрать подборку";
+        if (!initial && matchMedia("(max-width:760px)").matches) $("results").scrollIntoView();
+      }
     }
   }
 
@@ -683,7 +710,7 @@
             <td>${number(row.fallback)}</td>
           </tr>`).join("")}</tbody>
         </table>
-        <p>Вызовы LLM - ${number(calls)} · Оценка стоимости - $${cost.toFixed(5)}</p>`
+        <p>Вызовы LLM: ${number(calls)} | Оценка стоимости: $${cost.toFixed(5)}</p>`
         : "Пока нет запросов. Соберите первую подборку.";
       $("updated").textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
     } catch {
@@ -710,6 +737,22 @@
     $("profile").onclick = () => switchSource(false);
     $("custom").onclick = () => switchSource(true);
     $("user").onchange = preview;
+    $("randomUser").onclick = () => {
+      if (profiles.length < 2) return;
+      let idx = Number($("user").value) || 0;
+      let next = idx;
+      while (next === idx) next = Math.floor(Math.random() * profiles.length);
+      $("user").value = String(next);
+      preview();
+      changed();
+    };
+    $("clearChosen").onclick = () => {
+      selected.clear();
+      $("chosen").replaceChildren();
+      $("clearChosen").hidden = true;
+      changed();
+      search();
+    };
     $("settings").oninput = event => { if (event.target !== $("search")) changed(); };
     $("settings").onsubmit = event => { event.preventDefault(); run(); };
     $("plus").onclick = () => { $("count").stepUp(); changed(); };
@@ -744,15 +787,10 @@
       syncLlmStatus();
       changed();
     };
-    $("adminLogin").onclick = () => tryAdminLogin($("adminPin").value, false);
-    $("adminPin").addEventListener("keydown", e => {
-      if (e.key === "Enter") { e.preventDefault(); tryAdminLogin($("adminPin").value, false); }
-    });
-    $("adminLogout").onclick = () => {
-      localStorage.removeItem("reclab_admin_token");
-      localStorage.removeItem("reclab_admin_provider");
-      adminToken = "";
-      adminProviders = [];
+    $("adminToggle").onchange = async () => {
+      adminEnabled = $("adminToggle").checked;
+      localStorage.setItem("reclab_admin_enabled", String(adminEnabled));
+      if (adminEnabled && !adminProviders.length) await loadAdminProviders();
       syncAdminUi();
       changed();
     };
@@ -765,14 +803,15 @@
       // The service loads its models lazily. Finish health before requesting profiles.
       const health = await request("/health");
       serverLlmConfigured = Boolean(health.llm_configured);
+      adminModeAvailable = Boolean(health.admin_mode_enabled);
       $("catalog").textContent = tracks(health.catalog_tracks);
       loadSessionLlm();
-      if (adminToken) await tryAdminLogin(adminToken, true);
-      syncLlmStatus();
+      if (adminModeAvailable) await loadAdminProviders();
+      syncAdminUi();
       $("model").placeholder = health.llm_model?.split("/").slice(-2).join("/") || "По умолчанию";
       profiles = (await request("/api/profiles?limit=50")).profiles;
       $("user").replaceChildren(...profiles.map((p,i) => new Option(
-        p.user_id + " · " + tracks(p.history_len_total) + (p.is_short_history_p20 ? " · короткая история" : ""),i)));
+        p.user_id + " - " + tracks(p.history_len_total) + (p.is_short_history_p20 ? " (короткая история)" : ""),i)));
       preview();
       if (!revision && profiles.length) run(true);
       else if (!busy && $("results").textContent.includes("Загружаем каталог")) $("results").textContent = "Выберите настройки для запуска.";

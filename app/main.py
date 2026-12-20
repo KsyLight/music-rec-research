@@ -1,13 +1,13 @@
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from app.service import RecommendationService
-from src.llm_client import verify_admin_token
+from src.llm_client import is_admin_mode_enabled
 
 app = FastAPI(
     title="Music RecSys LLM Research Service",
@@ -54,6 +54,7 @@ def health() -> dict:
         "llm_model": svc.llm_config.model,
         "llm_base_url": svc.llm_config.base_url,
         "has_llm_features": svc.has_llm_features,
+        "admin_mode_enabled": is_admin_mode_enabled(),
     }
 
 
@@ -82,21 +83,18 @@ def api_tracks(q: str = Query(default=""), limit: int = Query(default=15, ge=1, 
 
 
 @app.get("/api/admin/providers")
-def api_admin_providers(x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token")) -> dict:
-    if not verify_admin_token(x_admin_token):
-        raise HTTPException(status_code=403, detail="Неверный или отсутствующий токен администратора")
+def api_admin_providers() -> dict:
+    if not is_admin_mode_enabled():
+        raise HTTPException(status_code=403, detail="Режим администратора отключен на сервере")
     svc = get_service()
     return {"providers": svc.list_admin_providers()}
 
 
 @app.post("/api/recommend")
-def api_recommend(
-    req: RecommendRequest,
-    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
-) -> dict:
+def api_recommend(req: RecommendRequest) -> dict:
     svc = get_service()
-    if req.admin_provider_id and not verify_admin_token(x_admin_token):
-        raise HTTPException(status_code=403, detail="Доступ к серверным API-пресетам разрешен только администратору")
+    if req.admin_provider_id and not is_admin_mode_enabled():
+        raise HTTPException(status_code=403, detail="Режим администратора отключен на сервере")
     try:
         return svc.recommend(
             method=req.method,

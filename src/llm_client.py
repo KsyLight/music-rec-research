@@ -216,12 +216,9 @@ class OpenAICompatibleClient:
         )
 
 
-def verify_admin_token(token: Optional[str]) -> bool:
-    """Constant-time check of the admin token against ADMIN_TOKEN from .env."""
-    expected = os.getenv("ADMIN_TOKEN", "").strip()
-    if not expected or not token:
-        return False
-    return hmac.compare_digest(token.strip(), expected)
+def is_admin_mode_enabled() -> bool:
+    """Check whether server-side admin LLM presets are enabled in .env (local/admin instances only)."""
+    return os.getenv("ADMIN_MODE_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
 
 
 def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict[str, Any]]:
