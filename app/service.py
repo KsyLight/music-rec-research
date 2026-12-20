@@ -294,6 +294,7 @@ class RecommendationService:
                 extra_folder_id=base_preset_cfg.extra_folder_id,
                 extra_headers=dict(base_preset_cfg.extra_headers),
                 tls_verify=base_preset_cfg.tls_verify,
+                proxy=base_preset_cfg.proxy,
             )
             req_client = OpenAICompatibleClient(req_cfg)
             direct_runner = DirectLLMReranker(self.catalog_index, req_client)
