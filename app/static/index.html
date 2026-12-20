@@ -230,9 +230,41 @@
         <select id="methodB"></select>
       </div>
       <div id="modelField" hidden>
-        <label for="model">Модель LLM</label>
-        <input id="model" placeholder="По умолчанию">
-        <small id="fallback" hidden>LLM не настроена. Будет использован EASE.</small>
+        <label for="provider">Провайдер LLM (только текущая сессия)</label>
+        <select id="provider">
+          <option value="env">По умолчанию (.env сервера)</option>
+          <option value="yandex">Yandex Cloud AI Studio</option>
+          <option value="cloudru">Cloud.ru Evolution</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="openai">OpenAI</option>
+          <option value="ollama">Ollama (локально)</option>
+        </select>
+
+        <label for="model">Модель LLM (выберите или впишите)</label>
+        <input id="model" list="modelPresets" placeholder="По умолчанию" autocomplete="off">
+        <datalist id="modelPresets">
+          <option value="gpt://b1gvi68qhk84retpu584/deepseek-v4.1-flash/latest"></option>
+          <option value="gpt://b1gvi68qhk84retpu584/yandexgpt/latest"></option>
+          <option value="Qwen/Qwen2.5-72B-Instruct"></option>
+          <option value="openai/gpt-4o-mini"></option>
+          <option value="gpt-4o-mini"></option>
+          <option value="qwen2.5:7b"></option>
+        </datalist>
+
+        <label for="apiKey">API-ключ (только в этой вкладке)</label>
+        <div class="row" style="gap:6px;">
+          <input id="apiKey" type="password" placeholder="Свой ключ на сессию" autocomplete="off" style="flex:1;">
+          <button type="button" id="toggleKey" title="Показать или скрыть ключ" style="padding:0 10px;">Показать</button>
+        </div>
+
+        <label for="baseUrl">Base URL (опционально)</label>
+        <input id="baseUrl" placeholder="По умолчанию из .env" autocomplete="off">
+
+        <label for="folderId">Folder ID (для Yandex Cloud, опционально)</label>
+        <input id="folderId" placeholder="Например: b1g..." autocomplete="off">
+
+        <button type="button" id="clearSession" style="margin-top:6px;width:100%;">Сбросить ключ сессии</button>
+        <small id="fallback" hidden>LLM не настроена. Введите ключ выше или будет использован EASE.</small>
       </div>
       <div class="row quantity">
         <label for="count">Количество треков</label>
@@ -288,6 +320,47 @@
     llm_direct:"Ранжирование с LLM",
     llm_agent:"LLM-агент (до 3 шагов)"
   };
+  const providerPresets = {
+    env: { baseUrl: "", model: "" },
+    yandex: { baseUrl: "https://ai.api.cloud.yandex.net/v1", model: "gpt://<folder_id>/deepseek-v4.1-flash/latest" },
+    cloudru: { baseUrl: "https://foundation-models.api.cloud.ru/v1", model: "Qwen/Qwen2.5-72B-Instruct" },
+    openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
+    openai: { baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+    ollama: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
+  };
+  let serverLlmConfigured = false;
+
+  function saveSessionLlm() {
+    sessionStorage.setItem("reclab_llm_session", JSON.stringify({
+      provider: $("provider").value,
+      model: $("model").value,
+      apiKey: $("apiKey").value,
+      baseUrl: $("baseUrl").value,
+      folderId: $("folderId").value
+    }));
+    syncLlmStatus();
+  }
+
+  function loadSessionLlm() {
+    try {
+      const s = JSON.parse(sessionStorage.getItem("reclab_llm_session") || "null");
+      if (!s) return;
+      if (s.provider) $("provider").value = s.provider;
+      if (s.model) $("model").value = s.model;
+      if (s.apiKey) $("apiKey").value = s.apiKey;
+      if (s.baseUrl) $("baseUrl").value = s.baseUrl;
+      if (s.folderId) $("folderId").value = s.folderId;
+    } catch {}
+  }
+
+  function syncLlmStatus() {
+    const hasSessionKey = Boolean($("apiKey").value.trim());
+    const ready = hasSessionKey || serverLlmConfigured;
+    $("status").textContent = hasSessionKey ? "LLM (ключ сессии)" : (serverLlmConfigured ? "LLM настроена" : "Без LLM");
+    $("status").classList.toggle("ok", ready);
+    $("fallback").hidden = ready;
+  }
+
   const selected = new Map();
   let profiles = [], comparing = false, custom = false, busy = false;
   let searchTimer, searchId = 0, revision = 0;
@@ -464,11 +537,21 @@
     $("action").textContent = "Подбираем…";
     $("results").innerHTML = '<div class="message">Подбираем треки…</div>';
     try {
-      const data = await Promise.all(activeMethods().map(method => request("/api/recommend",{
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({...history,method,top_k:$("count").valueAsNumber,
-          model:method.startsWith("llm_") ? $("model").value.trim() || null : null})
-      })));
+      const data = await Promise.all(activeMethods().map(method => {
+        const isLlm = method.startsWith("llm_");
+        return request("/api/recommend",{
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({
+            ...history,
+            method,
+            top_k:$("count").valueAsNumber,
+            model: isLlm ? ($("model").value.trim() || null) : null,
+            llm_api_key: isLlm ? ($("apiKey").value.trim() || null) : null,
+            llm_base_url: isLlm ? ($("baseUrl").value.trim() || null) : null,
+            llm_folder_id: isLlm ? ($("folderId").value.trim() || null) : null
+          })
+        });
+      }));
       if (revision === current) render(data,source);
     } catch (error) {
       if (revision === current) $("results").innerHTML = `<p class="message">Не удалось собрать подборку. ${esc(error.message)}</p>`;
@@ -554,13 +637,38 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(search,200);
     };
+    $("provider").onchange = () => {
+      const p = providerPresets[$("provider").value] || providerPresets.env;
+      $("baseUrl").value = p.baseUrl;
+      $("model").value = p.model;
+      saveSessionLlm();
+      changed();
+    };
+    for (const id of ["model", "apiKey", "baseUrl", "folderId"]) {
+      $(id).addEventListener("input", saveSessionLlm);
+    }
+    $("toggleKey").onclick = () => {
+      const hidden = $("apiKey").type === "password";
+      $("apiKey").type = hidden ? "text" : "password";
+      $("toggleKey").textContent = hidden ? "Скрыть" : "Показать";
+    };
+    $("clearSession").onclick = () => {
+      sessionStorage.removeItem("reclab_llm_session");
+      $("provider").value = "env";
+      $("model").value = "";
+      $("apiKey").value = "";
+      $("baseUrl").value = "";
+      $("folderId").value = "";
+      syncLlmStatus();
+      changed();
+    };
     try {
       // The service loads its models lazily. Finish health before requesting profiles.
       const health = await request("/health");
+      serverLlmConfigured = Boolean(health.llm_configured);
       $("catalog").textContent = tracks(health.catalog_tracks);
-      $("status").textContent = health.llm_configured ? "LLM настроена" : "Без LLM";
-      $("status").classList.toggle("ok",health.llm_configured);
-      $("fallback").hidden = health.llm_configured;
+      loadSessionLlm();
+      syncLlmStatus();
       $("model").placeholder = health.llm_model?.split("/").slice(-2).join("/") || "По умолчанию";
       profiles = (await request("/api/profiles?limit=50")).profiles;
       $("user").replaceChildren(...profiles.map((p,i) => new Option(

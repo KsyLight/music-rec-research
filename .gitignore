@@ -3,6 +3,8 @@ data/raw/
 *.tar
 *.tar.zst
 *.zst
+colab_bundle.zip
+neural_artifacts_l4.zip
 
 # Python
 __pycache__/

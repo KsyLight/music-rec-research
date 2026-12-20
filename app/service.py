@@ -152,6 +152,9 @@ class RecommendationService:
         custom_track_ids: Optional[List[int]] = None,
         top_k: int = 10,
         model: Optional[str] = None,
+        llm_api_key: Optional[str] = None,
+        llm_base_url: Optional[str] = None,
+        llm_folder_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if method not in self.METHODS:
             raise ValueError(f"Unknown method: {method}")
@@ -254,10 +257,32 @@ class RecommendationService:
         shuffled_pool = list(cf_pool)
         rng.shuffle(shuffled_pool)
 
-        if method == "llm_direct":
-            res = self.llm_direct.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+        # Build ephemeral per-request client if user supplied session-only credentials from frontend
+        if llm_api_key or llm_base_url or llm_folder_id:
+            req_cfg = LLMConfig(
+                base_url=(llm_base_url or self.llm_config.base_url).rstrip("/"),
+                api_key=llm_api_key or self.llm_config.api_key,
+                model=model or self.llm_config.model,
+                temperature=self.llm_config.temperature,
+                timeout_sec=self.llm_config.timeout_sec,
+                max_retries=self.llm_config.max_retries,
+                max_rpm=self.llm_config.max_rpm,
+                max_budget_usd=self.llm_config.max_budget_usd,
+                price_in_per_1m=self.llm_config.price_in_per_1m,
+                price_out_per_1m=self.llm_config.price_out_per_1m,
+                extra_folder_id=llm_folder_id if llm_folder_id is not None else self.llm_config.extra_folder_id,
+            )
+            req_client = OpenAICompatibleClient(req_cfg)
+            direct_runner = DirectLLMReranker(self.catalog_index, req_client)
+            agent_runner = AgentLLMReranker(self.catalog_index, req_client, max_steps=3)
         else:
-            res = self.llm_agent.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+            direct_runner = self.llm_direct
+            agent_runner = self.llm_agent
+
+        if method == "llm_direct":
+            res = direct_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+        else:
+            res = agent_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
 
         model_label = res.model
         total_sec = time.perf_counter() - t_start

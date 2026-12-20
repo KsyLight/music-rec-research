@@ -1,4 +1,15 @@
 services:
+  api:
+    build: .
+    container_name: music-rec-api
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./data/artifacts:/app/data/artifacts
+
   prometheus:
     image: prom/prometheus:v2.54.1
     container_name: music-rec-prometheus
@@ -6,8 +17,8 @@ services:
       - "9090:9090"
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    depends_on:
+      - api
 
   grafana:
     image: grafana/grafana:11.2.2

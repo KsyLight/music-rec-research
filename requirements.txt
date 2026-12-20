@@ -20,3 +20,6 @@ python-dotenv>=1.0
 fastapi>=0.115
 uvicorn[standard]>=0.30
 prometheus-client>=0.20
+
+# Testing
+pytest>=8.0

@@ -31,6 +31,9 @@ class RecommendRequest(BaseModel):
     custom_track_ids: Optional[List[int]] = Field(default=None, description="List of track_idx values for custom history")
     top_k: int = Field(default=10, ge=1, le=30)
     model: Optional[str] = Field(default=None, description="Optional override for OpenAI-compatible model name")
+    llm_api_key: Optional[str] = Field(default=None, description="Optional session-only API key (never persisted)")
+    llm_base_url: Optional[str] = Field(default=None, description="Optional session-only OpenAI-compatible base URL")
+    llm_folder_id: Optional[str] = Field(default=None, description="Optional session-only Yandex Cloud folder ID")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -86,6 +89,9 @@ def api_recommend(req: RecommendRequest) -> dict:
             custom_track_ids=req.custom_track_ids,
             top_k=req.top_k,
             model=req.model,
+            llm_api_key=req.llm_api_key,
+            llm_base_url=req.llm_base_url,
+            llm_folder_id=req.llm_folder_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
