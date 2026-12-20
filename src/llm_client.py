@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import re
@@ -26,6 +27,8 @@ class LLMConfig:
     price_in_per_1m: float = field(default_factory=lambda: float(os.getenv("LLM_PRICE_IN_PER_1M", "0.15")))
     price_out_per_1m: float = field(default_factory=lambda: float(os.getenv("LLM_PRICE_OUT_PER_1M", "0.60")))
     extra_folder_id: str = field(default_factory=lambda: os.getenv("LLM_EXTRA_FOLDER_ID", ""))
+    extra_headers: Dict[str, str] = field(default_factory=dict)
+    tls_verify: bool = field(default_factory=lambda: os.getenv("LLM_TLS_VERIFY", "true").lower() != "false")
 
     @property
     def is_configured(self) -> bool:
@@ -131,6 +134,8 @@ class OpenAICompatibleClient:
         if self.config.extra_folder_id:
             headers["x-folder-id"] = self.config.extra_folder_id
             headers["OpenAI-Project"] = self.config.extra_folder_id
+        if self.config.extra_headers:
+            headers.update(self.config.extra_headers)
 
         payload: Dict[str, Any] = {
             "model": used_model,
@@ -147,7 +152,7 @@ class OpenAICompatibleClient:
 
         for attempt in range(self.config.max_retries + 1):
             try:
-                with httpx.Client(timeout=self.config.timeout_sec) as client:
+                with httpx.Client(timeout=self.config.timeout_sec, verify=self.config.tls_verify) as client:
                     resp = client.post(url, headers=headers, json=payload)
 
                 # Some OpenAI-compatible providers reject response_format=json_object: retry once without it
@@ -209,3 +214,108 @@ class OpenAICompatibleClient:
             error=last_error,
             status=last_status,
         )
+
+
+def verify_admin_token(token: Optional[str]) -> bool:
+    """Constant-time check of the admin token against ADMIN_TOKEN from .env."""
+    expected = os.getenv("ADMIN_TOKEN", "").strip()
+    if not expected or not token:
+        return False
+    return hmac.compare_digest(token.strip(), expected)
+
+
+def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict[str, Any]]:
+    """Load named server-side LLM provider profiles from environment (never exposed to unauthenticated clients)."""
+    ref = base_cfg or LLMConfig()
+    providers: Dict[str, Dict[str, Any]] = {}
+
+    def _register(
+        pid: str,
+        label: str,
+        base_url: str,
+        api_key: str,
+        model: str,
+        extra_folder_id: str = "",
+        extra_headers: Optional[Dict[str, str]] = None,
+        tls_verify: bool = True,
+    ) -> None:
+        if not (base_url and api_key and model):
+            return
+        cfg = LLMConfig(
+            base_url=base_url.rstrip("/"),
+            api_key=api_key,
+            model=model,
+            temperature=ref.temperature,
+            timeout_sec=ref.timeout_sec,
+            max_retries=ref.max_retries,
+            max_rpm=ref.max_rpm,
+            max_budget_usd=ref.max_budget_usd,
+            price_in_per_1m=ref.price_in_per_1m,
+            price_out_per_1m=ref.price_out_per_1m,
+            extra_folder_id=extra_folder_id,
+            extra_headers=dict(extra_headers or {}),
+            tls_verify=tls_verify,
+        )
+        providers[pid] = {
+            "id": pid,
+            "label": label,
+            "model": model,
+            "base_url": cfg.base_url,
+            "config": cfg,
+        }
+
+    # 1. Polza AI (DeepSeek)
+    _register(
+        pid="polza_deepseek",
+        label="Polza AI (DeepSeek v4.1-flash)",
+        base_url=os.getenv("POLZA_BASE_URL", "https://polza.ai/api/v1"),
+        api_key=os.getenv("POLZA_API_KEY", ""),
+        model=os.getenv("POLZA_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
+    )
+
+    # 2. Corporate MWS Code (Qwen)
+    mws_source = os.getenv("MWSCODE_SOURCE", "").strip()
+    mws_headers = {"X-Source": mws_source} if mws_source else {}
+    _register(
+        pid="mwscode_corp",
+        label="MWS Code (корпоративный Qwen)",
+        base_url=os.getenv("MWSCODE_BASE_URL", ""),
+        api_key=os.getenv("MWSCODE_DEFAULT_TOKEN", ""),
+        model=os.getenv("MWSCODE_DEFAULT_MODEL", "qwen3.8"),
+        extra_headers=mws_headers,
+        tls_verify=os.getenv("MWSCODE_TLS_VERIFY", "false").lower() != "false",
+    )
+
+    # 3. Yandex Cloud AI Studio
+    _register(
+        pid="yandex_deepseek",
+        label="Yandex Cloud AI Studio (DeepSeek)",
+        base_url=os.getenv("YANDEX_BASE_URL", "https://ai.api.cloud.yandex.net/v1"),
+        api_key=os.getenv("YANDEX_API_KEY", ""),
+        model=os.getenv("YANDEX_MODEL", ""),
+        extra_folder_id=os.getenv("YANDEX_FOLDER_ID", ""),
+    )
+
+    # 4. Optional extra providers via JSON list in ADMIN_EXTRA_PROVIDERS_JSON
+    raw_extra = os.getenv("ADMIN_EXTRA_PROVIDERS_JSON", "").strip()
+    if raw_extra:
+        try:
+            items = json.loads(raw_extra)
+            if isinstance(items, list):
+                for item in items:
+                    if not isinstance(item, dict) or not item.get("id"):
+                        continue
+                    _register(
+                        pid=str(item["id"]),
+                        label=str(item.get("label") or item["id"]),
+                        base_url=str(item.get("base_url", "")),
+                        api_key=str(item.get("api_key", "")),
+                        model=str(item.get("model", "")),
+                        extra_folder_id=str(item.get("extra_folder_id", "")),
+                        extra_headers=item.get("extra_headers") if isinstance(item.get("extra_headers"), dict) else None,
+                        tls_verify=bool(item.get("tls_verify", True)),
+                    )
+        except json.JSONDecodeError:
+            pass
+
+    return providers

@@ -26,7 +26,7 @@ from src.baselines import (
     PopularityRecommender,
     build_user_histories,
 )
-from src.llm_client import LLMConfig, OpenAICompatibleClient
+from src.llm_client import LLMConfig, OpenAICompatibleClient, load_admin_providers
 from src.langgraph_agent import LangGraphCriticAgent
 from src.llm_pipeline import (
     AgentLLMReranker,
@@ -86,6 +86,7 @@ class RecommendationService:
         # OpenAI-compatible LLM client and rerankers
         self.llm_config = LLMConfig()
         self.llm_client = OpenAICompatibleClient(self.llm_config)
+        self.admin_providers = load_admin_providers(self.llm_config)
         self.llm_direct = DirectLLMReranker(self.catalog_index, self.llm_client)
         self.llm_agent = AgentLLMReranker(self.catalog_index, self.llm_client, max_steps=3)
         self.llm_agent_critic = LangGraphCriticAgent(self.catalog_index, self.llm_client)
@@ -148,6 +149,18 @@ class RecommendationService:
             })
         return out
 
+    def list_admin_providers(self) -> List[Dict[str, Any]]:
+        """Return safe metadata of admin-only server LLM presets (never exposes API keys)."""
+        return [
+            {
+                "id": p["id"],
+                "label": p["label"],
+                "model": p["model"],
+                "base_url": p["base_url"],
+            }
+            for p in self.admin_providers.values()
+        ]
+
     def recommend(
         self,
         method: str,
@@ -158,6 +171,7 @@ class RecommendationService:
         llm_api_key: Optional[str] = None,
         llm_base_url: Optional[str] = None,
         llm_folder_id: Optional[str] = None,
+        admin_provider_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if method not in self.METHODS:
             raise ValueError(f"Unknown method: {method}")
@@ -260,8 +274,33 @@ class RecommendationService:
         shuffled_pool = list(cf_pool)
         rng.shuffle(shuffled_pool)
 
-        # Build ephemeral per-request client if user supplied session-only credentials from frontend
-        if llm_api_key or llm_base_url or llm_folder_id:
+        # Build ephemeral per-request client if admin selected a server preset or user supplied session-only credentials
+        if admin_provider_id:
+            preset = self.admin_providers.get(admin_provider_id)
+            if not preset:
+                raise ValueError(f"Unknown admin provider: {admin_provider_id}")
+            base_preset_cfg: LLMConfig = preset["config"]
+            req_cfg = LLMConfig(
+                base_url=base_preset_cfg.base_url,
+                api_key=base_preset_cfg.api_key,
+                model=model or base_preset_cfg.model,
+                temperature=base_preset_cfg.temperature,
+                timeout_sec=base_preset_cfg.timeout_sec,
+                max_retries=base_preset_cfg.max_retries,
+                max_rpm=base_preset_cfg.max_rpm,
+                max_budget_usd=base_preset_cfg.max_budget_usd,
+                price_in_per_1m=base_preset_cfg.price_in_per_1m,
+                price_out_per_1m=base_preset_cfg.price_out_per_1m,
+                extra_folder_id=base_preset_cfg.extra_folder_id,
+                extra_headers=dict(base_preset_cfg.extra_headers),
+                tls_verify=base_preset_cfg.tls_verify,
+            )
+            req_client = OpenAICompatibleClient(req_cfg)
+            direct_runner = DirectLLMReranker(self.catalog_index, req_client)
+            agent_runner = AgentLLMReranker(self.catalog_index, req_client, max_steps=3)
+            critic_runner = LangGraphCriticAgent(self.catalog_index, req_client)
+            effective_model = req_cfg.model
+        elif llm_api_key or llm_base_url or llm_folder_id:
             req_cfg = LLMConfig(
                 base_url=(llm_base_url or self.llm_config.base_url).rstrip("/"),
                 api_key=llm_api_key or self.llm_config.api_key,
@@ -279,17 +318,19 @@ class RecommendationService:
             direct_runner = DirectLLMReranker(self.catalog_index, req_client)
             agent_runner = AgentLLMReranker(self.catalog_index, req_client, max_steps=3)
             critic_runner = LangGraphCriticAgent(self.catalog_index, req_client)
+            effective_model = req_cfg.model
         else:
             direct_runner = self.llm_direct
             agent_runner = self.llm_agent
             critic_runner = self.llm_agent_critic
+            effective_model = model
 
         if method == "llm_direct":
-            res = direct_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+            res = direct_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=effective_model)
         elif method == "llm_agent":
-            res = agent_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+            res = agent_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=effective_model)
         else:
-            res = critic_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=model)
+            res = critic_runner.rerank(recent_20, shuffled_pool, fallback_order=cf_pool, top_k=top_k, model=effective_model)
 
         model_label = res.model
         total_sec = time.perf_counter() - t_start

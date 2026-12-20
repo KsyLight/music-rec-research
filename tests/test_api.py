@@ -36,3 +36,23 @@ def test_profiles_tracks_and_baselines():
     metrics_resp = client.get("/metrics")
     assert metrics_resp.status_code == 200
     assert "rec_requests_total" in metrics_resp.text
+
+
+def test_admin_providers_auth(monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "secret-test-pin")
+    assert client.get("/api/admin/providers").status_code == 403
+    assert client.get("/api/admin/providers", headers={"X-Admin-Token": "wrong"}).status_code == 403
+
+    r_ok = client.get("/api/admin/providers", headers={"X-Admin-Token": "secret-test-pin"})
+    assert r_ok.status_code == 200
+    body = r_ok.json()
+    assert "providers" in body
+    for p in body["providers"]:
+        assert "api_key" not in p
+        assert "config" not in p
+
+    r_forbid = client.post(
+        "/api/recommend",
+        json={"method": "llm_direct", "user_id": "user_000001", "top_k": 5, "admin_provider_id": "polza_deepseek"},
+    )
+    assert r_forbid.status_code == 403

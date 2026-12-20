@@ -1,12 +1,13 @@
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
 
 from app.service import RecommendationService
+from src.llm_client import verify_admin_token
 
 app = FastAPI(
     title="Music RecSys LLM Research Service",
@@ -34,6 +35,7 @@ class RecommendRequest(BaseModel):
     llm_api_key: Optional[str] = Field(default=None, description="Optional session-only API key (never persisted)")
     llm_base_url: Optional[str] = Field(default=None, description="Optional session-only OpenAI-compatible base URL")
     llm_folder_id: Optional[str] = Field(default=None, description="Optional session-only Yandex Cloud folder ID")
+    admin_provider_id: Optional[str] = Field(default=None, description="Optional admin-only server LLM provider preset ID")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -79,9 +81,22 @@ def api_tracks(q: str = Query(default=""), limit: int = Query(default=15, ge=1, 
     return {"tracks": svc.search_tracks(q, limit=limit)}
 
 
-@app.post("/api/recommend")
-def api_recommend(req: RecommendRequest) -> dict:
+@app.get("/api/admin/providers")
+def api_admin_providers(x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token")) -> dict:
+    if not verify_admin_token(x_admin_token):
+        raise HTTPException(status_code=403, detail="Неверный или отсутствующий токен администратора")
     svc = get_service()
+    return {"providers": svc.list_admin_providers()}
+
+
+@app.post("/api/recommend")
+def api_recommend(
+    req: RecommendRequest,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+) -> dict:
+    svc = get_service()
+    if req.admin_provider_id and not verify_admin_token(x_admin_token):
+        raise HTTPException(status_code=403, detail="Доступ к серверным API-пресетам разрешен только администратору")
     try:
         return svc.recommend(
             method=req.method,
@@ -92,6 +107,7 @@ def api_recommend(req: RecommendRequest) -> dict:
             llm_api_key=req.llm_api_key,
             llm_base_url=req.llm_base_url,
             llm_folder_id=req.llm_folder_id,
+            admin_provider_id=req.admin_provider_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

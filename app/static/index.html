@@ -230,9 +230,30 @@
         <select id="methodB"></select>
       </div>
       <div id="modelField" hidden>
+        <div id="adminBox" style="padding:10px;border:1px dashed var(--line);border-radius:10px;margin-bottom:10px;">
+          <div id="adminLocked">
+            <label for="adminPin">Режим админа (сохраненные API сервера)</label>
+            <div class="row" style="gap:6px;">
+              <input id="adminPin" type="password" placeholder="PIN / токен админа" autocomplete="off" style="flex:1;">
+              <button type="button" id="adminLogin" style="padding:0 10px;">Войти</button>
+            </div>
+            <small id="adminErr" style="color:#c2410c;" hidden></small>
+          </div>
+          <div id="adminUnlocked" hidden>
+            <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-size:12px;color:#15803d;">Админ-режим активен</strong>
+              <button type="button" id="adminLogout" style="padding:2px 8px;font-size:12px;">Выйти</button>
+            </div>
+            <label for="adminProvider">Выбор сохраненного API</label>
+            <select id="adminProvider"></select>
+          </div>
+        </div>
+
+        <div id="manualLlmFields">
         <label for="provider">Провайдер LLM (только текущая сессия)</label>
         <select id="provider">
           <option value="env">По умолчанию (.env сервера)</option>
+          <option value="polza">Polza AI</option>
           <option value="yandex">Yandex Cloud AI Studio</option>
           <option value="cloudru">Cloud.ru Evolution</option>
           <option value="openrouter">OpenRouter</option>
@@ -243,11 +264,11 @@
         <label for="model">Модель LLM (выберите или впишите)</label>
         <input id="model" list="modelPresets" placeholder="По умолчанию" autocomplete="off">
         <datalist id="modelPresets">
+          <option value="deepseek/deepseek-v4.1-flash-1214"></option>
+          <option value="qwen3.8"></option>
           <option value="gpt://b1gvi68qhk84retpu584/deepseek-v4.1-flash/latest"></option>
-          <option value="gpt://b1gvi68qhk84retpu584/yandexgpt/latest"></option>
           <option value="Qwen/Qwen2.5-72B-Instruct"></option>
           <option value="openai/gpt-4o-mini"></option>
-          <option value="gpt-4o-mini"></option>
           <option value="qwen2.5:7b"></option>
         </datalist>
 
@@ -264,6 +285,7 @@
         <input id="folderId" placeholder="Например: b1g..." autocomplete="off">
 
         <button type="button" id="clearSession" style="margin-top:6px;width:100%;">Сбросить ключ сессии</button>
+        </div>
         <small id="fallback" hidden>LLM не настроена. Введите ключ выше или будет использован EASE.</small>
       </div>
       <div class="row quantity">
@@ -323,6 +345,7 @@
   };
   const providerPresets = {
     env: { baseUrl: "", model: "" },
+    polza: { baseUrl: "https://polza.ai/api/v1", model: "deepseek/deepseek-v4.1-flash-1214" },
     yandex: { baseUrl: "https://ai.api.cloud.yandex.net/v1", model: "gpt://<folder_id>/deepseek-v4.1-flash/latest" },
     cloudru: { baseUrl: "https://foundation-models.api.cloud.ru/v1", model: "Qwen/Qwen2.5-72B-Instruct" },
     openrouter: { baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
@@ -330,6 +353,54 @@
     ollama: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
   };
   let serverLlmConfigured = false;
+  let adminToken = localStorage.getItem("reclab_admin_token") || "";
+  let adminProviders = [];
+
+  function syncAdminUi() {
+    const unlocked = Boolean(adminToken && adminProviders.length);
+    $("adminLocked").hidden = unlocked;
+    $("adminUnlocked").hidden = !unlocked;
+    const selectedAdminId = unlocked ? ($("adminProvider").value || "") : "";
+    $("manualLlmFields").hidden = Boolean(selectedAdminId);
+    syncLlmStatus();
+  }
+
+  async function tryAdminLogin(token, silent = false) {
+    const clean = (token || "").trim();
+    if (!clean) return false;
+    try {
+      const data = await request("/api/admin/providers", {
+        headers: { "X-Admin-Token": clean }
+      });
+      adminToken = clean;
+      adminProviders = data.providers || [];
+      localStorage.setItem("reclab_admin_token", clean);
+      const savedPreset = localStorage.getItem("reclab_admin_provider") || (adminProviders[0]?.id || "");
+      const opts = [
+        ...adminProviders.map(p => new Option(`${p.label} (${p.model})`, p.id)),
+        new Option("Свой ключ вручную (BYOK)", "")
+      ];
+      $("adminProvider").replaceChildren(...opts);
+      if (adminProviders.some(p => p.id === savedPreset) || savedPreset === "") {
+        $("adminProvider").value = savedPreset;
+      }
+      $("adminErr").hidden = true;
+      $("adminPin").value = "";
+      syncAdminUi();
+      return true;
+    } catch (err) {
+      if (!silent) {
+        $("adminErr").textContent = err.message || "Неверный токен админа";
+        $("adminErr").hidden = false;
+      } else {
+        localStorage.removeItem("reclab_admin_token");
+      }
+      adminToken = "";
+      adminProviders = [];
+      syncAdminUi();
+      return false;
+    }
+  }
 
   function saveSessionLlm() {
     sessionStorage.setItem("reclab_llm_session", JSON.stringify({
@@ -355,9 +426,15 @@
   }
 
   function syncLlmStatus() {
+    const adminId = (adminToken && adminProviders.length) ? ($("adminProvider")?.value || "") : "";
     const hasSessionKey = Boolean($("apiKey").value.trim());
-    const ready = hasSessionKey || serverLlmConfigured;
-    $("status").textContent = hasSessionKey ? "LLM (ключ сессии)" : (serverLlmConfigured ? "LLM настроена" : "Без LLM");
+    const ready = Boolean(adminId) || hasSessionKey || serverLlmConfigured;
+    if (adminId) {
+      const p = adminProviders.find(x => x.id === adminId);
+      $("status").textContent = "Админ: " + (p ? p.label : adminId);
+    } else {
+      $("status").textContent = hasSessionKey ? "LLM (ключ сессии)" : (serverLlmConfigured ? "LLM настроена" : "Без LLM");
+    }
     $("status").classList.toggle("ok", ready);
     $("fallback").hidden = ready;
   }
@@ -540,16 +617,20 @@
     try {
       const data = await Promise.all(activeMethods().map(method => {
         const isLlm = method.startsWith("llm_");
+        const adminId = (isLlm && adminToken && adminProviders.length) ? ($("adminProvider").value || null) : null;
+        const headers = {"Content-Type":"application/json"};
+        if (adminId && adminToken) headers["X-Admin-Token"] = adminToken;
         return request("/api/recommend",{
-          method:"POST", headers:{"Content-Type":"application/json"},
+          method:"POST", headers,
           body:JSON.stringify({
             ...history,
             method,
             top_k:$("count").valueAsNumber,
-            model: isLlm ? ($("model").value.trim() || null) : null,
-            llm_api_key: isLlm ? ($("apiKey").value.trim() || null) : null,
-            llm_base_url: isLlm ? ($("baseUrl").value.trim() || null) : null,
-            llm_folder_id: isLlm ? ($("folderId").value.trim() || null) : null
+            admin_provider_id: adminId,
+            model: (isLlm && !adminId) ? ($("model").value.trim() || null) : null,
+            llm_api_key: (isLlm && !adminId) ? ($("apiKey").value.trim() || null) : null,
+            llm_base_url: (isLlm && !adminId) ? ($("baseUrl").value.trim() || null) : null,
+            llm_folder_id: (isLlm && !adminId) ? ($("folderId").value.trim() || null) : null
           })
         });
       }));
@@ -663,12 +744,30 @@
       syncLlmStatus();
       changed();
     };
+    $("adminLogin").onclick = () => tryAdminLogin($("adminPin").value, false);
+    $("adminPin").addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); tryAdminLogin($("adminPin").value, false); }
+    });
+    $("adminLogout").onclick = () => {
+      localStorage.removeItem("reclab_admin_token");
+      localStorage.removeItem("reclab_admin_provider");
+      adminToken = "";
+      adminProviders = [];
+      syncAdminUi();
+      changed();
+    };
+    $("adminProvider").onchange = () => {
+      localStorage.setItem("reclab_admin_provider", $("adminProvider").value);
+      syncAdminUi();
+      changed();
+    };
     try {
       // The service loads its models lazily. Finish health before requesting profiles.
       const health = await request("/health");
       serverLlmConfigured = Boolean(health.llm_configured);
       $("catalog").textContent = tracks(health.catalog_tracks);
       loadSessionLlm();
+      if (adminToken) await tryAdminLogin(adminToken, true);
       syncLlmStatus();
       $("model").placeholder = health.llm_model?.split("/").slice(-2).join("/") || "По умолчанию";
       profiles = (await request("/api/profiles?limit=50")).profiles;
