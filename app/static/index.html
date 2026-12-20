@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RecLab — Музыкальные рекомендации</title>
+<title>RecLab - Музыкальные рекомендации</title>
 <style>
   :root { --ink:#242421; --muted:#696965; --line:#e6e5df; --paper:#f6f5f0; --accent:#ff7546; --rust:#ad3813 }
   * { box-sizing:border-box }
@@ -416,7 +416,7 @@
       for (const track of data.tracks) {
         const button = document.createElement("button");
         button.type = "button";
-        const label = track.artist_name + " — " + track.track_name;
+        const label = track.artist_name + " - " + track.track_name;
         button.innerHTML = `<span>${esc(label)}</span><small title="Слушатели">${number(track.train_listeners)}</small>`;
         button.onclick = () => {
           if (selected.has(track.track_idx)) return;
@@ -469,13 +469,13 @@
   }
 
   function diagnostics(data) {
-    const stages = Object.entries(data.stage_latency_ms || {}).map(([name,time]) => `${esc(name)} — ${number(time)} мс`);
+    const stages = Object.entries(data.stage_latency_ms || {}).map(([name,time]) => `${esc(name)} - ${number(time)} мс`);
     const trace = (data.trace || []).map(s => `<li><b>${esc(s.action)} ${esc(s.tool || "")}</b>
       ${s.tool_latency_ms ? number(s.tool_latency_ms) + " мс" : ""} ${esc(s.thought || s.reason || s.error || "")}</li>`);
     return `<details class="stats"><summary>Подробности расчёта</summary>
       <p>${stages.join(" · ")}</p>
-      <p>Вызовы LLM — ${number(data.llm_calls)} · Токены на входе / выходе — ${number(data.prompt_tokens)} / ${number(data.completion_tokens)}
-      · Стоимость — $${Number(data.cost_usd).toFixed(5)}</p>
+      <p>Вызовы LLM - ${number(data.llm_calls)} · Токены на входе / выходе - ${number(data.prompt_tokens)} / ${number(data.completion_tokens)}
+      · Стоимость - $${Number(data.cost_usd).toFixed(5)}</p>
       ${trace.length ? `<ol>${trace.join("")}</ol>` : ""}</details>`;
   }
 
@@ -496,7 +496,7 @@
         return `<div class="track ${match ? "match" : ""}">
           <span class="muted" ${match ? 'title="Есть в обеих подборках"' : ""}>${t.rank}</span>
           <div class="row">${song(t.artist_name,t.track_name)}</div>
-          <span class="genres" title="${esc(tags.join(", "))}">${esc(tags.slice(0,2).join(" · ") || "—")}</span>
+          <span class="genres" title="${esc(tags.join(", "))}">${esc(tags.slice(0,2).join(" · ") || "-")}</span>
           <span class="listeners"><span class="bar"><i style="width:${100*t.train_listeners/max}%"></i></span>${number(t.train_listeners)}</span>
         </div>`;
       }).join("") || '<p class="stats">Для этой истории треков не нашлось.</p>'}
@@ -507,7 +507,7 @@
   function render([a,b], source) {
     const ids = new Set(a.recommendations.map(t => t.track_idx));
     const overlap = new Set((b?.recommendations || []).map(t => t.track_idx).filter(id => ids.has(id)));
-    const caption = b ? `Совпадений — ${overlap.size} из ${ids.size} (${Math.round(100*overlap.size/Math.max(ids.size,1))}%)` : tracks(ids.size);
+    const caption = b ? `Совпадений - ${overlap.size} из ${ids.size} (${Math.round(100*overlap.size/Math.max(ids.size,1))}%)` : tracks(ids.size);
     $("results").innerHTML = `<div class="hero">
       <p class="eyebrow">${esc(source)}</p>
       <h1>${b ? "Сравнение" : "Подборка"}</h1>
@@ -593,16 +593,16 @@
         if (name === "rec_llm_cost_usd_total") cost += value;
       }
       $("metrics-body").innerHTML = total ? `
-        <b>Всего запросов — ${number(total)}</b>
+        <b>Всего запросов - ${number(total)}</b>
         <table>
           <thead><tr><th>Метод</th><th>Запросы</th><th>Среднее время</th><th>Замены на EASE</th></tr></thead>
           <tbody>${Array.from(rows, ([method,row]) => `<tr>
             <td>${esc(methods[method] || method)}</td><td>${number(row.requests)}</td>
-            <td>${row.count ? number(Math.round(row.time * 10000 / row.count) / 10) + " мс" : "—"}</td>
+            <td>${row.count ? number(Math.round(row.time * 10000 / row.count) / 10) + " мс" : "-"}</td>
             <td>${number(row.fallback)}</td>
           </tr>`).join("")}</tbody>
         </table>
-        <p>Вызовы LLM — ${number(calls)} · Оценка стоимости — $${cost.toFixed(5)}</p>`
+        <p>Вызовы LLM - ${number(calls)} · Оценка стоимости - $${cost.toFixed(5)}</p>`
         : "Пока нет запросов. Соберите первую подборку.";
       $("updated").textContent = "Обновлено в " + new Date().toLocaleTimeString("ru-RU");
     } catch {
