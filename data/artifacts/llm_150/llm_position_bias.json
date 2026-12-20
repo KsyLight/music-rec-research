@@ -1,0 +1,5 @@
+{
+  "n_users": 50,
+  "mean_kendall_tau": 0.4372,
+  "mean_abs_ndcg10_diff": 0.0313
+}

@@ -1,0 +1,11 @@
+{
+  "total_requested": 4969,
+  "already_cached": 0,
+  "batches_run": 249,
+  "llm_calls": 249,
+  "errors": 109,
+  "prompt_tokens": 168757,
+  "completion_tokens": 655320,
+  "cost_usd": 0.41850555,
+  "total_latency_ms": 5043894.187400032
+}

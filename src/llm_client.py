@@ -2,9 +2,11 @@ import hmac
 import json
 import os
 import re
+import ssl
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -29,6 +31,12 @@ class LLMConfig:
     extra_folder_id: str = field(default_factory=lambda: os.getenv("LLM_EXTRA_FOLDER_ID", ""))
     extra_headers: Dict[str, str] = field(default_factory=dict)
     tls_verify: bool = field(default_factory=lambda: os.getenv("LLM_TLS_VERIFY", "true").lower() != "false")
+    proxy: Optional[str] = field(default=None, repr=False)
+
+    @cached_property
+    def http_verify(self):
+        # Corporate proxy certificates are trusted via the OS certificate store.
+        return ssl.create_default_context() if self.proxy and self.tls_verify else self.tls_verify
 
     @property
     def is_configured(self) -> bool:
@@ -152,7 +160,9 @@ class OpenAICompatibleClient:
 
         for attempt in range(self.config.max_retries + 1):
             try:
-                with httpx.Client(timeout=self.config.timeout_sec, verify=self.config.tls_verify) as client:
+                with httpx.Client(
+                    timeout=self.config.timeout_sec, verify=self.config.http_verify, proxy=self.config.proxy
+                ) as client:
                     resp = client.post(url, headers=headers, json=payload)
 
                 # Some OpenAI-compatible providers reject response_format=json_object: retry once without it
@@ -238,6 +248,7 @@ def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict
         extra_folder_id: str = "",
         extra_headers: Optional[Dict[str, str]] = None,
         tls_verify: bool = True,
+        proxy: Optional[str] = None,
     ) -> None:
         if not (base_url and api_key and model):
             return
@@ -255,6 +266,7 @@ def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict
             extra_folder_id=extra_folder_id,
             extra_headers=dict(extra_headers or {}),
             tls_verify=tls_verify,
+            proxy=proxy,
         )
         providers[pid] = {
             "id": pid,
@@ -281,7 +293,8 @@ def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict
         label="Внешний OpenAI-шлюз",
         base_url=os.getenv("CUSTOM_LLM_BASE_URL", ""),
         api_key=os.getenv("CUSTOM_LLM_API_KEY", ""),
-        model=os.getenv("CUSTOM_LLM_MODEL", "deepseek-v4.1-flash"),
+        model=os.getenv("CUSTOM_LLM_MODEL", "qwen3.8"),
+        proxy=os.getenv("CUSTOM_LLM_PROXY", "").strip() or None,
         extra_headers=custom_headers,
         tls_verify=os.getenv("CUSTOM_LLM_TLS_VERIFY", "true").lower() != "false",
     )
