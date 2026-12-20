@@ -187,7 +187,7 @@
 </svg>
 <header>
   <div class="wrap">
-    <div class="brand">
+    <div class="brand" id="brandLogo" style="cursor:default;user-select:none;">
       <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
         <circle cx="18" cy="18" r="18" fill="#ff7141"/>
         <path d="M8 16v4m5-9v14m5-18v22m5-16v10m5-8v6" stroke="#23211e" stroke-width="3" stroke-linecap="round"/>
@@ -199,11 +199,6 @@
     </nav>
     <div class="links">
       <span id="catalog"></span><span class="status" id="status">Проверка LLM</span>
-      <label class="pill-toggle" id="adminHeaderWrap" title="Переключить режим администратора (серверные API-пресеты)" hidden>
-        <input id="adminToggle" type="checkbox">
-        <span class="pill-track"></span>
-        <span>Админ</span>
-      </label>
       <button id="metrics-open" aria-haspopup="dialog">Метрики</button>
       <a href="/docs" target="_blank" rel="noopener">API<svg class="icon"><use href="#external"/></svg></a>
     </div>
@@ -220,6 +215,36 @@
     <span class="muted" id="updated"></span>
     <button id="refresh">Обновить</button>
   </footer>
+</dialog>
+<dialog id="adminModal" aria-labelledby="admin-title" style="max-width:440px;">
+  <div class="row">
+    <h2 id="admin-title">Управление источниками LLM</h2>
+    <form method="dialog"><button class="close" aria-label="Закрыть">×</button></form>
+  </div>
+  <div id="adminLockedView" style="margin-top:14px;">
+    <label for="adminPassInput" style="margin-top:0;">Пароль доступа</label>
+    <div class="row" style="gap:8px;">
+      <input id="adminPassInput" type="password" placeholder="Введите пароль" autocomplete="off" style="flex:1;">
+      <button type="button" id="adminLoginBtn" class="primary" style="width:auto;height:43px;padding:0 18px;">Войти</button>
+    </div>
+    <p id="adminErrMsg" class="muted" style="color:#c2410c;margin-top:8px;" hidden></p>
+  </div>
+  <div id="adminUnlockedView" style="margin-top:14px;" hidden>
+    <label class="row" style="justify-content:space-between;align-items:center;cursor:pointer;margin:0 0 12px;">
+      <span>Использовать серверный API</span>
+      <span class="pill-toggle" id="adminModalPill" style="padding:3px 6px;">
+        <input id="adminToggle" type="checkbox">
+        <span class="pill-track"></span>
+      </span>
+    </label>
+    <label for="adminModalProvider" style="margin-top:0;">Источник API</label>
+    <select id="adminModalProvider"></select>
+    <p id="adminProviderMeta" class="muted" style="margin-top:8px;font-size:12px;"></p>
+    <footer class="row" style="margin-top:18px;">
+      <button type="button" id="adminLogoutBtn" class="mini-btn" style="color:var(--rust);">Выйти из режима</button>
+      <form method="dialog"><button class="primary" style="width:auto;height:36px;padding:0 16px;">Готово</button></form>
+    </footer>
+  </div>
 </dialog>
 <main class="wrap">
   <aside>
@@ -366,39 +391,67 @@
     ollama: { baseUrl: "http://localhost:11434/v1", model: "qwen2.5:7b" }
   };
   let serverLlmConfigured = false;
-  let adminModeAvailable = false;
-  let adminEnabled = localStorage.getItem("reclab_admin_enabled") === "true";
+  let adminToken = localStorage.getItem("reclab_admin_token") || "";
+  let adminEnabled = localStorage.getItem("reclab_admin_enabled") !== "false";
   let adminProviders = [];
 
   function syncAdminUi() {
-    const active = Boolean(adminModeAvailable && adminEnabled && adminProviders.length);
-    $("adminHeaderWrap").hidden = !adminModeAvailable;
-    $("adminHeaderWrap").classList.toggle("active", active);
+    const loggedIn = Boolean(adminToken && adminProviders.length);
+    const active = Boolean(loggedIn && adminEnabled);
+    $("adminLockedView").hidden = loggedIn;
+    $("adminUnlockedView").hidden = !loggedIn;
     $("adminToggle").checked = active;
+    $("adminModalPill").classList.toggle("active", active);
     $("adminPresetWrap").hidden = !active;
     const selectedAdminId = active ? ($("adminProvider").value || "") : "";
     $("manualLlmFields").hidden = Boolean(selectedAdminId);
+    $("status").style.cursor = loggedIn ? "pointer" : "default";
+    $("status").title = loggedIn ? "Нажмите, чтобы переключить источник API" : "";
+    const cur = adminProviders.find(p => p.id === $("adminModalProvider").value);
+    $("adminProviderMeta").textContent = cur ? `Endpoint: ${cur.base_url} | Модель: ${cur.model}` : "Используется ручной ввод ключа (BYOK)";
     syncLlmStatus();
   }
 
-  async function loadAdminProviders() {
-    try {
-      const data = await request("/api/admin/providers");
-      adminProviders = data.providers || [];
-      if (!adminProviders.length) return;
-      const savedPreset = localStorage.getItem("reclab_admin_provider") || adminProviders[0].id;
+  function populateAdminSelects(savedPreset) {
+    for (const selId of ["adminProvider", "adminModalProvider"]) {
       const opts = [
         ...adminProviders.map(p => new Option(`${p.label} (${p.model})`, p.id)),
         new Option("Свой ключ вручную (BYOK)", "")
       ];
-      $("adminProvider").replaceChildren(...opts);
+      $(selId).replaceChildren(...opts);
       if (adminProviders.some(p => p.id === savedPreset) || savedPreset === "") {
-        $("adminProvider").value = savedPreset;
+        $(selId).value = savedPreset;
       }
+    }
+  }
+
+  async function tryAdminLogin(password, silent = false) {
+    const clean = (password || "").trim();
+    if (!clean) return false;
+    try {
+      const data = await request("/api/admin/providers", {
+        headers: { "X-Admin-Token": clean }
+      });
+      adminToken = clean;
+      adminProviders = data.providers || [];
+      localStorage.setItem("reclab_admin_token", clean);
+      const savedPreset = localStorage.getItem("reclab_admin_provider") || (adminProviders[0]?.id || "");
+      populateAdminSelects(savedPreset);
+      $("adminErrMsg").hidden = true;
+      $("adminPassInput").value = "";
       syncAdminUi();
-    } catch {
+      return true;
+    } catch (err) {
+      if (!silent) {
+        $("adminErrMsg").textContent = err.message || "Неверный пароль";
+        $("adminErrMsg").hidden = false;
+      } else {
+        localStorage.removeItem("reclab_admin_token");
+      }
+      adminToken = "";
       adminProviders = [];
       syncAdminUi();
+      return false;
     }
   }
 
@@ -426,12 +479,12 @@
   }
 
   function syncLlmStatus() {
-    const adminId = (adminModeAvailable && adminEnabled && adminProviders.length) ? ($("adminProvider")?.value || "") : "";
+    const adminId = (adminToken && adminEnabled && adminProviders.length) ? ($("adminProvider")?.value || "") : "";
     const hasSessionKey = Boolean($("apiKey").value.trim());
     const ready = Boolean(adminId) || hasSessionKey || serverLlmConfigured;
     if (adminId) {
       const p = adminProviders.find(x => x.id === adminId);
-      $("status").textContent = "Админ: " + (p ? p.label : adminId);
+      $("status").textContent = "LLM: " + (p ? p.label.split("(")[0].trim() : adminId);
     } else {
       $("status").textContent = hasSessionKey ? "LLM (ключ сессии)" : (serverLlmConfigured ? "LLM настроена" : "Без LLM");
     }
@@ -639,9 +692,11 @@
     try {
       const data = await Promise.all(activeMethods().map(method => {
         const isLlm = method.startsWith("llm_");
-        const adminId = (isLlm && adminModeAvailable && adminEnabled && adminProviders.length) ? ($("adminProvider").value || null) : null;
+        const adminId = (isLlm && adminToken && adminEnabled && adminProviders.length) ? ($("adminProvider").value || null) : null;
+        const headers = {"Content-Type":"application/json"};
+        if (adminId && adminToken) headers["X-Admin-Token"] = adminToken;
         return request("/api/recommend",{
-          method:"POST", headers:{"Content-Type":"application/json"}, signal: controller.signal,
+          method:"POST", headers, signal: controller.signal,
           body:JSON.stringify({
             ...history,
             method,
@@ -787,26 +842,66 @@
       syncLlmStatus();
       changed();
     };
-    $("adminToggle").onchange = async () => {
+    let logoClicks = 0, logoClickTimer = null;
+    function openAdminModal() {
+      $("adminErrMsg").hidden = true;
+      $("adminModal").showModal();
+      if (!adminToken) $("adminPassInput").focus();
+    }
+    $("brandLogo").onclick = () => {
+      logoClicks++;
+      clearTimeout(logoClickTimer);
+      if (logoClicks >= 3) {
+        logoClicks = 0;
+        openAdminModal();
+      } else {
+        logoClickTimer = setTimeout(() => { logoClicks = 0; }, 700);
+      }
+    };
+    document.addEventListener("keydown", e => {
+      if (e.ctrlKey && e.shiftKey && e.code === "KeyA") {
+        e.preventDefault();
+        openAdminModal();
+      }
+    });
+    $("status").onclick = () => {
+      if (adminToken && adminProviders.length) openAdminModal();
+    };
+    $("adminLoginBtn").onclick = () => tryAdminLogin($("adminPassInput").value, false);
+    $("adminPassInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); tryAdminLogin($("adminPassInput").value, false); }
+    });
+    $("adminLogoutBtn").onclick = () => {
+      localStorage.removeItem("reclab_admin_token");
+      localStorage.removeItem("reclab_admin_provider");
+      adminToken = "";
+      adminProviders = [];
+      syncAdminUi();
+      $("adminModal").close();
+      changed();
+    };
+    $("adminToggle").onchange = () => {
       adminEnabled = $("adminToggle").checked;
       localStorage.setItem("reclab_admin_enabled", String(adminEnabled));
-      if (adminEnabled && !adminProviders.length) await loadAdminProviders();
       syncAdminUi();
       changed();
     };
-    $("adminProvider").onchange = () => {
-      localStorage.setItem("reclab_admin_provider", $("adminProvider").value);
+    const onAdminProviderChange = (val) => {
+      $("adminProvider").value = val;
+      $("adminModalProvider").value = val;
+      localStorage.setItem("reclab_admin_provider", val);
       syncAdminUi();
       changed();
     };
+    $("adminProvider").onchange = () => onAdminProviderChange($("adminProvider").value);
+    $("adminModalProvider").onchange = () => onAdminProviderChange($("adminModalProvider").value);
     try {
       // The service loads its models lazily. Finish health before requesting profiles.
       const health = await request("/health");
       serverLlmConfigured = Boolean(health.llm_configured);
-      adminModeAvailable = Boolean(health.admin_mode_enabled);
       $("catalog").textContent = tracks(health.catalog_tracks);
       loadSessionLlm();
-      if (adminModeAvailable) await loadAdminProviders();
+      if (adminToken) await tryAdminLogin(adminToken, true);
       syncAdminUi();
       $("model").placeholder = health.llm_model?.split("/").slice(-2).join("/") || "По умолчанию";
       profiles = (await request("/api/profiles?limit=50")).profiles;

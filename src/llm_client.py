@@ -216,9 +216,12 @@ class OpenAICompatibleClient:
         )
 
 
-def is_admin_mode_enabled() -> bool:
-    """Check whether server-side admin LLM presets are enabled in .env (local/admin instances only)."""
-    return os.getenv("ADMIN_MODE_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+def verify_admin_password(password: Optional[str]) -> bool:
+    """Constant-time check of the admin password against ADMIN_PASSWORD from .env."""
+    expected = os.getenv("ADMIN_PASSWORD", "").strip()
+    if not expected or not password:
+        return False
+    return hmac.compare_digest(password.strip(), expected)
 
 
 def load_admin_providers(base_cfg: Optional[LLMConfig] = None) -> Dict[str, Dict[str, Any]]:
