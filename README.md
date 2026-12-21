@@ -49,6 +49,10 @@ flowchart LR
 
 Для обогащения каталога жанрами, тегами, длительностью и страной исполнителя использован официальный открытый метадата-дамп **ListenBrainz / MusicBrainz** (`listenbrainz-sample-dump-20250610`, таблицы `recording_genre`, `recording_tag`, `release_group_genre`, `release_group_tag`, `artist_genre`, `artist_tag`, `recording_length`, `artist_country_code`).
 
+**Лицензии данных:**
+- **Last.fm Dataset - 1K users** (O. Celma, MTG UPF): некоммерческое исследовательское использование (*Non-Commercial / Research Use Only*, в соответствии с Last.fm API Terms of Service).
+- **ListenBrainz / MusicBrainz public metadata dumps** (MetaBrainz Foundation): **CC0 1.0 Universal (Public Domain)** для открытых таблиц метаданных.
+
 **Подготовленный датасет в репозитории (`data/processed/`, собран скриптом [build_dataset.py](scripts/build_dataset.py)):**
 
 | Файл | Размер | Содержание |
@@ -66,6 +70,27 @@ flowchart LR
 - **Покрытие метаданными из ListenBrainz:** 22 212 треков каталога (**36.4%**) обогащены жанрами и тегами (5 966 - точное совпадение по `recording_mbid`, 16 246 - на уровне `artist_mbid`).
 - **Длинный хвост:** 39 846 треков каталога (65.4%) имеют не более 10 уникальных слушателей в `train`.
 - Для метода с LLM-признаками заранее фиксируется область извлечения (объединение историй и пулов кандидатов оцениваемых пользователей либо весь отфильтрованный каталог), а стоимость и время подготовки пересчитываются и указываются отдельно.
+
+## Обзор решений и список источников
+
+При проектировании архитектуры и протокола эксперимента мы опирались на следующие исследования и открытые решения:
+
+- **Отбор кандидатов и коллаборативный бейзлайн (`EASE`):** из работы Steck (WWW 2019) взята закрытая форма линейного автоэнкодера (`EASE`), которая на неявной обратной связи стабильно конкурирует с тяжелыми нейросетями при минимальной задержке.
+- **Последовательное моделирование (`SASRec`):** из Kang & McAuley (ICDM 2018) реализован причинный трансформер поверх хронологических последовательностей прослушиваний с полным каталожным Cross-Entropy.
+- **LLM как zero-shot переранжировщик и *position bias*:** из Hou et al. (ECIR 2024) заимствованы схема listwise-переранжирования общего пула кандидатов и обязательная проверка устойчивости к перестановкам входного списка (*position bias*, Kendall's tau).
+- **Агентный подход (`ReAct` и графовый критик):** из Yao et al. (ICLR 2023) взят цикл «рассуждение -> вызов инструмента -> наблюдение» (`AgentLLMReranker`), расширенный проверкой разнообразия и рефлексией в `LangGraphCriticAgent`.
+- **Плотные семантические представления (`BGE`):** для контентного переранжирования и признаков гибридного `CatBoost` использована предобученная модель эмбеддингов `BAAI/bge-base-en-v1.5` (Xiao et al., 2023).
+- **Постановка задачи *discovery* и длинный хвост:** методика оценки открытий новой музыки на данных `Last.fm 1K` опирается на монографию O. Celma (Springer, 2010).
+
+### Список источников
+
+1. Celma O. *Music Recommendation and Discovery: The Long Tail, Long Fail, and Long Play in the Digital Music Space*. Springer, 2010. (Источник датасета Last.fm 1K).
+2. MetaBrainz Foundation. *ListenBrainz / MusicBrainz Open Metadata Dumps* (CC0 1.0): https://listenbrainz.org / https://musicbrainz.org.
+3. Steck H. *Embarrassingly Shallow Autoencoders for Sparse Data (EASE)*. Proc. of The Web Conference (WWW), 2019.
+4. Kang W.-C., McAuley J. *Self-Attentive Sequential Recommendation (SASRec)*. Proc. of IEEE ICDM, 2018.
+5. Hou Y., Zhang J., Lin Z., Lu H., Xie R., McAuley J., Zhao W. X. *Large Language Models are Zero-Shot Rankers for Recommender Systems*. Proc. of ECIR, 2024.
+6. Yao S., Zhao J., Yu D., Du N., Shafran I., Narasimhan K., Cao Y. *ReAct: Synergizing Reasoning and Acting in Language Models*. Proc. of ICLR, 2023.
+7. Xiao S., Liu Z., Zhang P., Muennighoff N. *C-Pack: Packaged Resources To Advance General Chinese Embedding (BGE)*. arXiv:2309.07597, 2023.
 
 ## Сравниваемые методы
 
