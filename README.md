@@ -2,11 +2,11 @@
 
 Курсовая работа по рекомендациям ранее не прослушанных треков на Last.fm 1K. В ноутбуках сравниваются классические и нейросетевые методы, LLM-признаки, прямое переранжирование и агенты ReAct и LangGraph Critic. Веб-сервис на FastAPI позволяет проверять методы на отдельных профилях. Для наблюдения за запросами и нагрузкой используются MLflow, Prometheus и Grafana.
 
-**Главный результат.** На полном тесте из 690 пользователей лучший NDCG@10 показал Metadata TF-IDF (0,0875). В расширенном прогоне на 150 профилях EASE + MMR превзошёл оба LLM-агента по NDCG@10 и разнообразию исполнителей. При истории из пяти треков LLM Direct лидировал по HitRate@10, а SASRec — по NDCG@10.
+**Главный результат.** На полном тесте из 690 пользователей лучший NDCG@10 показал Metadata TF-IDF (0,0875). В расширенном прогоне на 150 профилях EASE + MMR превзошёл оба LLM-агента по NDCG@10 и разнообразию исполнителей. При истории из пяти треков LLM Direct лидировал по HitRate@10, а SASRec - по NDCG@10.
 
 **Презентация к защите:** [Music-Recommendations.pdf](Music-Recommendations.pdf) | [Music-Recommendations.pptx](Music-Recommendations.pptx)
 
-[Результаты экспериментов](#основные-результаты-экспериментов) · [Ноутбук на 150 профилях](notebooks/03b_llm_150_extended.ipynb) · [Запуск сервиса](#быстрый-старт-исследования-и-прод)
+[Результаты экспериментов](#основные-результаты-экспериментов) | [Ноутбук на 150 профилях](notebooks/03b_llm_150_extended.ipynb) | [Запуск сервиса](#быстрый-старт-исследования-и-прод)
 
 ```mermaid
 flowchart LR
@@ -242,10 +242,10 @@ python scripts/load_test.py --methods popularity cf_ease metadata_tfidf llm_dire
 
 | Ноутбук | Эксперимент |
 | --- | --- |
-| [01 — EDA и бейзлайны](notebooks/01_eda_and_baselines.ipynb) | Подготовка данных, популярность, EASE и Metadata TF-IDF. |
-| [02 — нейросети и гибрид](notebooks/02_neural_colab_l4.ipynb) | SASRec, Dense BGE и CatBoost Hybrid. |
-| [03 — LLM, 50 профилей](notebooks/03_llm_and_evaluation.ipynb) | DeepSeek V4.1 Flash, LLM-признаки, прямое и агентное переранжирование. |
-| [03b — расширенный прогон, 150 профилей](notebooks/03b_llm_150_extended.ipynb) | Qwen 3.8, сравнение моделей на общих 50 профилях, Oracle на пуле EASE и контроль с MMR. |
+| [01 - EDA и бейзлайны](notebooks/01_eda_and_baselines.ipynb) | Подготовка данных, популярность, EASE и Metadata TF-IDF. |
+| [02 - нейросети и гибрид](notebooks/02_neural_colab_l4.ipynb) | SASRec, Dense BGE и CatBoost Hybrid. |
+| [03 - LLM, 50 профилей](notebooks/03_llm_and_evaluation.ipynb) | DeepSeek V4.1 Flash, LLM-признаки, прямое и агентное переранжирование. |
+| [03b - расширенный прогон, 150 профилей](notebooks/03b_llm_150_extended.ipynb) | Qwen 3.8, сравнение моделей на общих 50 профилях, Oracle на пуле EASE и контроль с MMR. |
 
 ### 1. Полный тест (690 пользователей, классика и нейросети)
 
