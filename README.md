@@ -2,6 +2,8 @@
 
 Курсовая работа исследует, как большие языковые модели (LLM) влияют на качество музыкальных рекомендаций по истории прослушиваний и какова эксплуатационная цена каждого подхода. В Jupyter-ноутбуках сравниваются базовые алгоритмы, LLM-признаки, прямое переранжирование и агент. Веб-сервис на FastAPI позволяет запускать выбранный вариант на конкретном профиле, а Prometheus и Grafana выступают стендом для оценки задержек, стабильности и расхода ресурсов под нагрузкой.
 
+**Презентация к защите:** [Music-Recommendations.pdf](Music-Recommendations.pdf) | [Music-Recommendations.pptx](Music-Recommendations.pptx)
+
 ```mermaid
 flowchart LR
     A["История прослушиваний\n(Last.fm 1K)"] --> B["Очистка и\nхронологический сплит"]
@@ -50,8 +52,8 @@ flowchart LR
 Для обогащения каталога жанрами, тегами, длительностью и страной исполнителя использован официальный открытый метадата-дамп **ListenBrainz / MusicBrainz** (`listenbrainz-sample-dump-20250610`, таблицы `recording_genre`, `recording_tag`, `release_group_genre`, `release_group_tag`, `artist_genre`, `artist_tag`, `recording_length`, `artist_country_code`).
 
 **Лицензии данных:**
-- **Last.fm Dataset - 1K users** (O. Celma, MTG UPF): некоммерческое исследовательское использование (*Non-Commercial / Research Use Only*, в соответствии с Last.fm API Terms of Service).
-- **ListenBrainz / MusicBrainz public metadata dumps** (MetaBrainz Foundation): **CC0 1.0 Universal (Public Domain)** для открытых таблиц метаданных.
+- **[Last.fm](https://www.last.fm/) Dataset - 1K users** (O. Celma, MTG UPF). [Карточка используемого зеркала](https://huggingface.co/datasets/matthewfranglen/lastfm-1k) указывает некоммерческое использование и требование ссылаться на Last.fm.
+- **ListenBrainz / MusicBrainz** (MetaBrainz Foundation). Дамп ListenBrainz используется для обогащения каталога. [MusicBrainz различает](https://musicbrainz.org/doc/About/Data_License) основные данные (CC0 1.0) и дополнительные данные (CC BY-NC-SA 3.0). Условия для [основных полей и пользовательских тегов](https://musicbrainz.org/doc/MusicBrainz_Database) следует учитывать раздельно.
 
 **Подготовленный датасет в репозитории (`data/processed/`, собран скриптом [build_dataset.py](scripts/build_dataset.py)):**
 
@@ -85,7 +87,7 @@ flowchart LR
 ### Список источников
 
 1. Celma O. *Music Recommendation and Discovery: The Long Tail, Long Fail, and Long Play in the Digital Music Space*. Springer, 2010. (Источник датасета Last.fm 1K).
-2. MetaBrainz Foundation. *ListenBrainz / MusicBrainz Open Metadata Dumps* (CC0 1.0): https://listenbrainz.org / https://musicbrainz.org.
+2. MetaBrainz Foundation. *ListenBrainz / MusicBrainz Open Metadata Dumps*: https://listenbrainz.org / https://musicbrainz.org.
 3. Steck H. *Embarrassingly Shallow Autoencoders for Sparse Data (EASE)*. Proc. of The Web Conference (WWW), 2019.
 4. Kang W.-C., McAuley J. *Self-Attentive Sequential Recommendation (SASRec)*. Proc. of IEEE ICDM, 2018.
 5. Hou Y., Zhang J., Lin Z., Lu H., Xie R., McAuley J., Zhao W. X. *Large Language Models are Zero-Shot Rankers for Recommender Systems*. Proc. of ECIR, 2024.
@@ -187,8 +189,11 @@ music-rec-research/
 ├── scripts/                 # Сборка датасета (build_dataset.py) и нагрузочный тест (load_test.py)
 ├── src/                     # Переиспользуемые модули (metrics, baselines, llm_client, llm_pipeline)
 ├── tests/                   # Автотесты pytest (метрики, LLM-пайплайн, FastAPI и /metrics)
+├── Music-Recommendations.pdf  # Презентация к защите (PDF)
+├── Music-Recommendations.pptx # Презентация к защите (PowerPoint)
 ├── Dockerfile               # Образ FastAPI-сервиса для продакшен-запуска
-├── docker-compose.yml       # Полный стек: FastAPI + Prometheus + Grafana
+├── docker-compose.yml       # Полный стек: FastAPI + MLflow + Prometheus + Grafana
+├── environment.yml          # Окружение Mamba / Conda (Python 3.12)
 ├── pyproject.toml           # Настройки проекта, pytest и ruff
 └── requirements.txt         # Зависимости Python
 ```
@@ -286,8 +291,8 @@ python scripts/load_test.py --methods popularity cf_ease metadata_tfidf llm_dire
 
 ### 5. Ключевые выводы по гипотезам
 
-- **Основная гипотеза (LLM vs метаданные и CF):** на подвыборке 50 пользователей (`deepseek-v4.1-flash`) `LLM Direct` заметно превосходит `Metadata TF-IDF` (`0.1209` против `0.0998`, +21% отн.) и нейросетевые реранкеры, но на длинной истории уступает `EASE` (`0.1441`; 95% ДИ `[-0.0593, +0.0110]`). На полной подвыборке 150 пользователей (`qwen3.8`) классические `Metadata TF-IDF` (`0.0974`) и `EASE` (`0.0965`) также остаются в лидерах, а парные 95% ДИ с LLM-методами пересекают ноль (`[-0.0186, +0.0107]`).
-- **Гипотеза о LLM-признаках:** добавление офлайн-тегов LLM (`Metadata + LLM features`) повышает разнообразие исполнителей (`0.476 -> 0.548` на 50 польз., `0.464 -> 0.507` на 150 польз.) и дает прирост NDCG@10 (`0.0998 -> 0.1083`) на подвыборке DeepSeek при **нулевом накладном времени в онлайне** (`0.52 мс`).
-- **Гипотеза об агентах:** оба агента (`ReAct` и `LangGraph Critic`) стабильно выводят разнообразие исполнителей на 1-е место (`ArtistDiv@10 = 0.732` на `deepseek-v4.1-flash` и `0.669` на `qwen3.8`). На 150 пользователях (`qwen3.8`) оба агента превзошли `LLM Direct` и по точности (`0.0925` и `0.0914` против `0.0882`), но требуют в 1.8-2.8 раза больше времени (`26-41 с` против `14.6 с`).
+- **Основная гипотеза.** На 50 профилях (DeepSeek) разность NDCG@10 для Direct относительно TF-IDF равна +0,0211 (95% ДИ [-0,0155; +0,0625]), относительно EASE −0,0232 ([-0,0593; +0,0110]). На 150 профилях (Qwen) соответствующие разности равны −0,0092 ([-0,0245; +0,0063]) и −0,0082 ([-0,0269; +0,0100]). Парный бутстрэп по пользователям, 1 000 выборок, seed 42. Все интервалы включают ноль. Устойчивое преимущество Direct не подтверждено.
+- **Гипотеза о LLM-признаках.** Теги увеличили разнообразие исполнителей в обеих сериях. NDCG@10 вырос с 0,0998 до 0,1083 на 50 профилях и снизился с 0,0974 до 0,0923 на 150. Предварительная разметка требует отдельных затрат.
+- **Гипотеза об агентах.** Максимальный ArtistDiv@10 у ReAct в обеих сериях (0,732 и 0,669). На 150 профилях у ReAct и Critic выше средний NDCG@10, чем у Direct, на 50 ниже. Медиана задержки в серии Qwen выросла с 14,65 с у Direct до 26,06 с у ReAct и 41,23 с у Critic.
 - **Холодный старт и устойчивость:** при усечении истории до 5 треков `LLM Direct` занимает 1-е место по `NDCG@10` на 50 пользователях (`0.1326` vs `0.1138` у `SASRec`) и 1-е место по `HitRate@10` на 150 пользователях (`0.2733` vs `0.2600` у `SASRec`). Тест *position bias* показал `Kendall's tau = 0.4075` (`deepseek`, 25 польз.) и `0.4372` (`qwen3.8`, 50 польз., `|delta NDCG@10| = 0.0313`), что подтверждает важность перемешивания пула.
-- **Фронт Парето и итоги:** подготовлены воспроизводимые ноутбуки (`01`, `02`, `03`, `03b`), `environment.yml`, веб-сервис FastAPI (RecLab UI) и стенд Prometheus / Grafana / MLflow. Для массового трафика с длинной историей оптимальны `EASE` / `CatBoost Hybrid` и `Metadata + LLM features` (доли миллисекунд), тогда как онлайн-вызов LLM и агентов оправдан точечно для холодного старта и сценариев, где критично разнообразие рекомендаций.
+- **Практический вывод.** Для быстрой выдачи подходят EASE и локальное переранжирование TF-IDF. Удалённые вызовы включают сетевую задержку. Расчётная стоимость 150 запросов Direct, ReAct и Critic составляет 0,19, 0,35 и 0,54 доллара по ставке 0,15 и 0,60 доллара за миллион входных и выходных токенов. Это оценка без проверки реального биллинга. Пользу точечного применения LLM при короткой истории нужно проверить отдельно.

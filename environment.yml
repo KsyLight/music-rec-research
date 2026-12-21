@@ -11,6 +11,7 @@ dependencies:
   - scikit-learn>=1.5
   - matplotlib>=3.9
   - seaborn>=0.13
+  - jinja2>=3.1.5
   - duckdb>=1.0
   - ipykernel>=6.29
   - nbformat>=5.10
